@@ -1048,7 +1048,7 @@ it('avoids deadlock when Trip deletion races with Proposal creation', async () =
         adoptionInput(foreignDay.id),
       ),
     ).rejects.toMatchObject({
-      status: 404,
+      status: 400,
       response: {
         error: { code: 'ACTIVITY_DAY_INVALID' },
       },

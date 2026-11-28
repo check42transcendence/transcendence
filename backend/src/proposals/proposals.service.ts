@@ -418,7 +418,7 @@ private async lockTrip(
     });
 
     if (!day) {
-      throw new NotFoundException({
+      throw new BadRequestException({
         error: {
           code: 'ACTIVITY_DAY_INVALID',
           message: 'Itinerary day is not available',
