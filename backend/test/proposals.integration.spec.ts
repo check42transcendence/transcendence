@@ -46,6 +46,17 @@ describe('Proposal HTTP integration', () => {
         currentUserDecision: 'AGREE',
       },
     })),
+
+    adopt: vi.fn(async () => ({
+      proposal: {
+        id: proposalId,
+        status: 'ACCEPTED',
+      },
+      activity: {
+        id: 'activity-1',
+        proposalId,
+      },
+    })),
   };
 
   const authError = {
@@ -102,7 +113,14 @@ describe('Proposal HTTP integration', () => {
       .post(basePath)
       .send({ title: 'Visit Louvre' })
       .expect(401, authError);
-
+await request(app.getHttpServer())
+  .post(`${basePath}/${proposalId}/adopt`)
+  .send({
+    itineraryDayId: randomUUID(),
+    title: 'Visit Louvre',
+    startTime: '10:00',
+  })
+  .expect(401, authError);
     await request(app.getHttpServer()).get(basePath).expect(401, authError);
 
     await request(app.getHttpServer())
@@ -118,6 +136,7 @@ describe('Proposal HTTP integration', () => {
     expect(mockService.findAll).not.toHaveBeenCalled();
     expect(mockService.findOne).not.toHaveBeenCalled();
     expect(mockService.vote).not.toHaveBeenCalled();
+    expect(mockService.adopt).not.toHaveBeenCalled();
   });
 
   it('creates a Proposal with validated and trimmed input', async () => {
@@ -328,4 +347,118 @@ describe('Proposal HTTP integration', () => {
         },
       });
   });
+
+  it('routes valid Adoption to the Service', async () => {
+    const dayId = randomUUID();
+
+    await request(app.getHttpServer())
+      .post(`${basePath}/${proposalId}/adopt`)
+      .set('Cookie', cookie)
+      .send({
+        itineraryDayId: dayId,
+        title: '  Visit Louvre  ',
+        startTime: '10:00',
+        endTime: '12:00',
+        location: 'Paris',
+        description: null,
+      })
+      .expect(201, {
+        proposal: { id: proposalId, status: 'ACCEPTED' },
+        activity: { id: 'activity-1', proposalId },
+      });
+
+    expect(mockService.adopt).toHaveBeenCalledWith(
+      userId,
+      tripId,
+      proposalId,
+      expect.objectContaining({
+        itineraryDayId: dayId,
+        title: 'Visit Louvre',
+        startTime: '10:00',
+      }),
+    );
+  });
+
+  it('rejects invalid Adoption request bodies', async () => {
+    const valid = {
+      itineraryDayId: randomUUID(),
+      title: 'Visit Louvre',
+      startTime: '10:00',
+    };
+
+    const invalidInputs = [
+      {},
+      { ...valid, itineraryDayId: 'invalid-day' },
+      { ...valid, title: '   ' },
+      { ...valid, title: 'x'.repeat(161) },
+      { ...valid, startTime: '25:00' },
+      { ...valid, endTime: '12:99' },
+      { ...valid, location: 'x'.repeat(256) },
+      { ...valid, status: 'ACCEPTED' },
+      { ...valid, proposalId },
+      { ...valid, createdBy: userId },
+      { ...valid, version: 999 },
+    ];
+
+    for (const body of invalidInputs) {
+      await request(app.getHttpServer())
+        .post(`${basePath}/${proposalId}/adopt`)
+        .set('Cookie', cookie)
+        .send(body)
+        .expect(400, validationError);
+    }
+
+    expect(mockService.adopt).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed Adoption resource IDs', async () => {
+    const body = {
+      itineraryDayId: randomUUID(),
+      title: 'Visit Louvre',
+      startTime: '10:00',
+    };
+
+    await request(app.getHttpServer())
+      .post('/api/trips/not-a-uuid/proposals/123/adopt')
+      .set('Cookie', cookie)
+      .send(body)
+      .expect(400, validationError);
+
+    await request(app.getHttpServer())
+      .post(`${basePath}/not-a-uuid/adopt`)
+      .set('Cookie', cookie)
+      .send(body)
+      .expect(400, validationError);
+
+    expect(mockService.adopt).not.toHaveBeenCalled();
+  });
+
+  it('preserves the majority-lost conflict', async () => {
+    mockService.adopt.mockRejectedValueOnce(
+      new ConflictException({
+        error: {
+          code: 'PROPOSAL_MAJORITY_LOST',
+          message: 'Proposal majority was lost',
+          details: {},
+        },
+      }),
+    );
+
+    await request(app.getHttpServer())
+      .post(`${basePath}/${proposalId}/adopt`)
+      .set('Cookie', cookie)
+      .send({
+        itineraryDayId: randomUUID(),
+        title: 'Visit Louvre',
+        startTime: '10:00',
+      })
+      .expect(409, {
+        error: {
+          code: 'PROPOSAL_MAJORITY_LOST',
+          message: 'Proposal majority was lost',
+          details: {},
+        },
+      });
+  });
+
 });
