@@ -91,20 +91,11 @@ beforeAll(() => {
 })
 
 afterAll(() => {
-    for (const [name, descriptor] of Object.entries(
-        originalDialogMethods,
-    )) {
+    for (const [name, descriptor] of Object.entries(originalDialogMethods)) {
         if (descriptor) {
-            Object.defineProperty(
-                HTMLDialogElement.prototype,
-                name,
-                descriptor,
-            )
+            Object.defineProperty(HTMLDialogElement.prototype, name, descriptor)
         } else {
-            Reflect.deleteProperty(
-                HTMLDialogElement.prototype,
-                name,
-            )
+            Reflect.deleteProperty(HTMLDialogElement.prototype, name)
         }
     }
 })
@@ -131,43 +122,68 @@ function mockRequests(errorCode = '', errorStatus = 409) {
         },
     }
 
-    const fakeFetch = vi.fn(
-        async (url: string, options?: RequestInit) => {
-            if (url === '/api/trips/trip-1/days') {
-                return jsonResponse({
-                    days: [{
+    const fakeFetch = vi.fn(async (url: string, options?: RequestInit) => {
+        if (url === '/api/trips/trip-1/days') {
+            return jsonResponse({
+                days: [
+                    {
                         id: 'day-1',
                         tripId: 'trip-1',
                         dayNumber: 1,
                         date: '2027-02-04',
-                    }],
-                })
-            }
+                    },
+                ],
+            })
+        }
 
-            if (
-                url ===
-                    '/api/trips/trip-1/proposals/proposal-1/adopt' &&
-                options?.method === 'POST'
-            ) {
-                if (errorCode) {
-                    return jsonResponse({
+        if (
+            url === '/api/trips/trip-1/proposals/proposal-1' &&
+            !options?.method
+        ) {
+            const refreshed: Proposal =
+                errorCode === 'PROPOSAL_ALREADY_ACCEPTED'
+                    ? accepted
+                    : {
+                          ...proposal,
+                          voteSummary: {
+                              ...proposal.voteSummary,
+                              agreeCount: 1,
+                              rejectCount: 1,
+                              canAdopt: false,
+                          },
+                      }
+
+            return jsonResponse({ proposal: refreshed })
+        }
+
+        if (
+            url === '/api/trips/trip-1/proposals/proposal-1/adopt' &&
+            options?.method === 'POST'
+        ) {
+            if (errorCode) {
+                return jsonResponse(
+                    {
                         error: {
                             code: errorCode,
                             message: 'Adoption failed',
                             details: {},
                         },
-                    }, errorStatus)
-                }
-
-                return jsonResponse({
-                    proposal: accepted,
-                    activity,
-                }, 201)
+                    },
+                    errorStatus,
+                )
             }
 
-            throw new Error(`Unexpected request: ${url}`)
-        },
-    )
+            return jsonResponse(
+                {
+                    proposal: accepted,
+                    activity,
+                },
+                201,
+            )
+        }
+
+        throw new Error(`Unexpected request: ${url}`)
+    })
 
     vi.stubGlobal('fetch', fakeFetch)
     return fakeFetch
@@ -190,15 +206,13 @@ function fillValidDraft(dialog: HTMLElement): void {
         target: { value: 'day-1' },
     })
 
-    fireEvent.change(
-        within(dialog).getByLabelText('Start time'),
-        { target: { value: '10:00' } },
-    )
+    fireEvent.change(within(dialog).getByLabelText('Start time'), {
+        target: { value: '10:00' },
+    })
 
-    fireEvent.change(
-        within(dialog).getByLabelText('End time (optional)'),
-        { target: { value: '12:00' } },
-    )
+    fireEvent.change(within(dialog).getByLabelText('End time (optional)'), {
+        target: { value: '12:00' },
+    })
 }
 
 describe('AdoptionDialog', () => {
@@ -211,12 +225,129 @@ describe('AdoptionDialog', () => {
                 proposal={null}
                 onClose={vi.fn()}
                 onAdopted={vi.fn()}
+                onProposalUpdated={vi.fn()}
             />,
         )
 
         expect(fakeFetch).not.toHaveBeenCalled()
         expect(screen.queryByRole('dialog')).toBeNull()
     })
+
+    it('retries loading Days without closing the dialog', async () => {
+        const successFetch = mockRequests()
+        let attempts = 0
+
+        const fakeFetch = vi.fn(
+            async (url: string, options?: RequestInit): Promise<Response> => {
+                if (url === '/api/trips/trip-1/days') {
+                    attempts += 1
+
+                    if (attempts === 1) {
+                        return jsonResponse(
+                            {
+                                error: {
+                                    code: 'INTERNAL_ERROR',
+                                    message: 'Temporary failure',
+                                    details: {},
+                                },
+                            },
+                            500,
+                        )
+                    }
+                }
+
+                return successFetch(url, options)
+            },
+        )
+
+        vi.stubGlobal('fetch', fakeFetch)
+
+        render(
+            <AdoptionDialog
+                tripId="trip-1"
+                proposal={proposal}
+                onClose={vi.fn()}
+                onAdopted={vi.fn()}
+                onProposalUpdated={vi.fn()}
+            />,
+        )
+
+        const dialog = await screen.findByRole('dialog', {
+            name: 'Adopt proposal',
+        })
+
+        expect(
+            await within(dialog).findByText('Unable to load itinerary days.'),
+        ).not.toBeNull()
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
+
+        expect(
+            await within(dialog).findByRole('option', {
+                name: 'Day 1 · 2027-02-04',
+            }),
+        ).not.toBeNull()
+
+        expect(attempts).toBe(2)
+        expect(within(dialog).getByLabelText('Activity title')).toHaveProperty(
+            'value',
+            'Visit Louvre',
+        )
+    })
+
+    it.each([
+        ['PROPOSAL_MAJORITY_LOST', 'PENDING'],
+        ['PROPOSAL_ALREADY_ACCEPTED', 'ACCEPTED'],
+    ] as const)(
+        'fetches the latest Proposal after %s',
+        async (code, expectedStatus) => {
+            const fakeFetch = mockRequests(code)
+            const onProposalUpdated = vi.fn()
+
+            render(
+                <AdoptionDialog
+                    tripId="trip-1"
+                    proposal={proposal}
+                    onClose={vi.fn()}
+                    onAdopted={vi.fn()}
+                    onProposalUpdated={onProposalUpdated}
+                />,
+            )
+
+            const dialog = await readyDialog()
+            fillValidDraft(dialog)
+
+            fireEvent.click(
+                within(dialog).getByRole('button', {
+                    name: 'Adopt proposal',
+                }),
+            )
+
+            await waitFor(() => {
+                expect(onProposalUpdated).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        status: expectedStatus,
+                        voteSummary: expect.objectContaining({
+                            canAdopt: false,
+                        }),
+                    }),
+                )
+            })
+
+            expect(
+                fakeFetch.mock.calls.some(
+                    ([url, options]) =>
+                        url === '/api/trips/trip-1/proposals/proposal-1' &&
+                        !options?.method,
+                ),
+            ).toBe(true)
+
+            expect(within(dialog).getByLabelText('Start time')).toHaveProperty(
+                'value',
+                '10:00',
+            )
+        },
+    )
 
     it('rejects an invalid Day or time range', async () => {
         const fakeFetch = mockRequests()
@@ -227,6 +358,7 @@ describe('AdoptionDialog', () => {
                 proposal={proposal}
                 onClose={vi.fn()}
                 onAdopted={vi.fn()}
+                onProposalUpdated={vi.fn()}
             />,
         )
 
@@ -238,16 +370,15 @@ describe('AdoptionDialog', () => {
             }),
         )
 
-        expect(
-            (await within(dialog).findByRole('alert')).textContent,
-        ).toBe('Select an itinerary day.')
+        expect((await within(dialog).findByRole('alert')).textContent).toBe(
+            'Select an itinerary day.',
+        )
 
         fillValidDraft(dialog)
 
-        fireEvent.change(
-            within(dialog).getByLabelText('End time (optional)'),
-            { target: { value: '09:00' } },
-        )
+        fireEvent.change(within(dialog).getByLabelText('End time (optional)'), {
+            target: { value: '09:00' },
+        })
 
         fireEvent.click(
             within(dialog).getByRole('button', {
@@ -276,16 +407,16 @@ describe('AdoptionDialog', () => {
                 proposal={proposal}
                 onClose={vi.fn()}
                 onAdopted={onAdopted}
+                onProposalUpdated={vi.fn()}
             />,
         )
 
         const dialog = await readyDialog()
         fillValidDraft(dialog)
 
-        fireEvent.change(
-            within(dialog).getByLabelText('Activity title'),
-            { target: { value: '  Visit Louvre  ' } },
-        )
+        fireEvent.change(within(dialog).getByLabelText('Activity title'), {
+            target: { value: '  Visit Louvre  ' },
+        })
 
         fireEvent.click(
             within(dialog).getByRole('button', {
@@ -338,11 +469,7 @@ describe('AdoptionDialog', () => {
             'Check the activity details and itinerary day.',
             400,
         ],
-        [
-            'AUTHENTICATION_REQUIRED',
-            'Please sign in again.',
-            401,
-        ],
+        ['AUTHENTICATION_REQUIRED', 'Please sign in again.', 401],
         [
             'INTERNAL_ERROR',
             'Unable to adopt this proposal. Please try again.',
@@ -359,6 +486,7 @@ describe('AdoptionDialog', () => {
                     proposal={proposal}
                     onClose={vi.fn()}
                     onAdopted={vi.fn()}
+                    onProposalUpdated={vi.fn()}
                 />,
             )
 
@@ -371,13 +499,14 @@ describe('AdoptionDialog', () => {
                 }),
             )
 
-            expect(
-                (await within(dialog).findByRole('alert')).textContent,
-            ).toBe(message)
+            expect((await within(dialog).findByRole('alert')).textContent).toBe(
+                message,
+            )
 
-            expect(
-                within(dialog).getByLabelText('Start time'),
-            ).toHaveProperty('value', '10:00')
+            expect(within(dialog).getByLabelText('Start time')).toHaveProperty(
+                'value',
+                '10:00',
+            )
         },
     )
 
@@ -396,15 +525,18 @@ describe('AdoptionDialog', () => {
                 }}
                 onClose={vi.fn()}
                 onAdopted={vi.fn()}
+                onProposalUpdated={vi.fn()}
             />,
         )
 
         const dialog = await readyDialog()
 
         expect(
-            within(dialog).getByRole('button', {
-                name: 'Adopt proposal',
-            }).hasAttribute('disabled'),
+            within(dialog)
+                .getByRole('button', {
+                    name: 'Adopt proposal',
+                })
+                .hasAttribute('disabled'),
         ).toBe(true)
 
         expect(

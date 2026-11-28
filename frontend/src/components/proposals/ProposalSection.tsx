@@ -194,6 +194,20 @@ export function ProposalSection({
         setAdoptionTarget(null)
     }
 
+    function handleProposalUpdated(latest: Proposal): void {
+        // Update the Proposal list with the latest backend data.
+        setProposals((current) =>
+            current.map((proposal) =>
+                proposal.id === latest.id ? latest : proposal,
+            ),
+        )
+
+        // Keep the Adoption dialog open with the refreshed status.
+        setAdoptionTarget((current) =>
+            current?.id === latest.id ? latest : current,
+        )
+    }
+
     function clearInaccessibleProposal(message: string): void {
         // Remove cached data that the user may no longer access.
         setDetail(null)
@@ -672,6 +686,7 @@ export function ProposalSection({
                     proposal={adoptionTarget}
                     onClose={() => setAdoptionTarget(null)}
                     onAdopted={handleAdopted}
+                    onProposalUpdated={handleProposalUpdated}
                 />
             )}
         </section>

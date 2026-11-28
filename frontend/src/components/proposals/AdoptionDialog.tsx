@@ -6,7 +6,7 @@ import type {
     Proposal,
 } from '@tripcollab/shared'
 
-import { adoptProposal } from '../../api/proposals'
+import { adoptProposal, getProposal } from '../../api/proposals'
 import { getTripDays } from '../../api/trips'
 import { ApiError } from '../../lib/http/api-error'
 import { t } from '../../shared/i18n/translation'
@@ -22,6 +22,7 @@ type AdoptionDialogProps = {
     proposal: Proposal | null
     onClose: () => void
     onAdopted: (result: AdoptProposalResult) => void
+    onProposalUpdated: (proposal: Proposal) => void
 }
 
 const LOCAL_TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -87,6 +88,7 @@ export function AdoptionDialog({
     proposal,
     onClose,
     onAdopted,
+    onProposalUpdated,
 }: AdoptionDialogProps) {
     const formId = useId()
 
@@ -94,12 +96,13 @@ export function AdoptionDialog({
     const [days, setDays] = useState<ItineraryDay[]>([])
     const [daysLoading, setDaysLoading] = useState(Boolean(proposal))
     const [daysError, setDaysError] = useState('')
-
+    const [daysRetryCount, setDaysRetryCount] = useState(0)
     // Form request and error state.
     const [submitting, setSubmitting] = useState(false)
     const [validationError, setValidationError] = useState('')
     const [requestError, setRequestError] = useState('')
-
+    const [refreshingProposal, setRefreshingProposal] = useState(false)
+    const [proposalRefreshFailed, setProposalRefreshFailed] = useState(false)
     const [draft, setDraft] = useState<AdoptProposalRequest>({
         itineraryDayId: '',
         title: proposal?.title ?? '',
@@ -140,18 +143,52 @@ export function AdoptionDialog({
         return () => {
             active = false
         }
-    }, [tripId, proposalId])
+    }, [tripId, proposalId, daysRetryCount])
+
+    function retryDays(): void {
+        if (daysLoading || submitting) return
+
+        setDaysLoading(true)
+        setDaysError('')
+        setDays([])
+        setDaysRetryCount((count) => count + 1)
+    }
 
     // Do not close the form while submitting.
     function close(): void {
         if (!submitting) onClose()
     }
 
+    async function refreshProposal(): Promise<void> {
+        if (!proposal || refreshingProposal) return
+
+        setRefreshingProposal(true)
+        setProposalRefreshFailed(false)
+
+        try {
+            const result = await getProposal(tripId, proposal.id)
+            onProposalUpdated(result.proposal)
+        } catch {
+            setProposalRefreshFailed(true)
+        } finally {
+            setRefreshingProposal(false)
+        }
+    }
+
     // Validate and send the adoption request.
     async function submit(event: SubmitEvent<HTMLFormElement>): Promise<void> {
         event.preventDefault()
 
-        if (!proposal || submitting || daysLoading || daysError) return
+        if (
+            !proposal ||
+            submitting ||
+            daysLoading ||
+            daysError ||
+            refreshingProposal ||
+            proposalRefreshFailed
+        ) {
+            return
+        }
 
         if (proposal.status !== 'PENDING' || !proposal.voteSummary.canAdopt) {
             return
@@ -181,6 +218,14 @@ export function AdoptionDialog({
             onAdopted(result)
         } catch (error) {
             setRequestError(adoptionError(error))
+
+            if (
+                error instanceof ApiError &&
+                (error.code === 'PROPOSAL_MAJORITY_LOST' ||
+                    error.code === 'PROPOSAL_ALREADY_ACCEPTED')
+            ) {
+                await refreshProposal()
+            }
         } finally {
             setSubmitting(false)
         }
@@ -207,9 +252,12 @@ export function AdoptionDialog({
                         form={formId}
                         isLoading={submitting}
                         disabled={
+                            submitting ||
                             daysLoading ||
                             !!daysError ||
                             days.length === 0 ||
+                            refreshingProposal ||
+                            proposalRefreshFailed ||
                             proposal?.status !== 'PENDING' ||
                             !proposal?.voteSummary.canAdopt
                         }
@@ -223,7 +271,20 @@ export function AdoptionDialog({
                 <p role="status">{t('proposals.adopt.loadingDays')}</p>
             )}
 
-            {daysError && <p role="alert">{daysError}</p>}
+            {daysError && (
+                <div className="space-y-2">
+                    <p role="alert">{daysError}</p>
+
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={daysLoading || submitting}
+                        onClick={retryDays}
+                    >
+                        {t('common.actions.retry')}
+                    </Button>
+                </div>
+            )}
 
             {!daysLoading && !daysError && days.length === 0 && proposal && (
                 <p>{t('proposals.adopt.noDays')}</p>
@@ -337,6 +398,27 @@ export function AdoptionDialog({
                     <p role="alert" className="text-danger">
                         {requestError}
                     </p>
+                )}
+
+                {refreshingProposal && (
+                    <p role="status">{t('proposals.adopt.refreshing')}</p>
+                )}
+
+                {proposalRefreshFailed && (
+                    <div className="space-y-2">
+                        <p role="alert" className="text-danger">
+                            {t('proposals.adopt.refreshError')}
+                        </p>
+
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={submitting || refreshingProposal}
+                            onClick={() => void refreshProposal()}
+                        >
+                            {t('common.actions.retry')}
+                        </Button>
+                    </div>
                 )}
 
                 {submitting && (
