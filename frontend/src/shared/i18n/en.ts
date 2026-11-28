@@ -168,8 +168,7 @@ export const en = {
     'activities.delete.error':
         'Unable to delete the activity. Please try again.',
     'activities.actions.edit': 'Edit activity',
-    'activities.edit.error':
-        'Unable to update the activity. Please try again.',
+    'activities.edit.error': 'Unable to update the activity. Please try again.',
     'activities.actions.save': 'Save changes',
     'activities.edit.conflict':
         'This activity was updated by someone else. Your changes have been kept. Review the latest version before saving again.',
@@ -227,25 +226,55 @@ export const en = {
     'proposals.votes.yours': 'Your vote',
     'proposals.votes.notVoted': 'Not voted yet',
 
-
     // Proposal voting controls and request feedback.
     'proposals.vote.title': 'Cast your vote',
     'proposals.vote.agree': 'Vote agree',
     'proposals.vote.reject': 'Vote reject',
     'proposals.vote.submitting': 'Saving your vote...',
     'proposals.vote.majorityReached': 'Required majority reached.',
-    'proposals.vote.majorityPending':
-        'Required majority not yet reached.',
+    'proposals.vote.majorityPending': 'Required majority not yet reached.',
     'proposals.vote.closed': 'Voting is closed for this proposal.',
-    'proposals.vote.error':
-        'Unable to save your vote. Please try again.',
+    'proposals.vote.error': 'Unable to save your vote. Please try again.',
     'proposals.vote.invalid': 'The vote was rejected as invalid.',
-    'proposals.vote.unavailable':
-        'This proposal is no longer available.',
+    'proposals.vote.unavailable': 'This proposal is no longer available.',
     'proposals.vote.permission':
         'You no longer have permission to vote in this trip.',
     'proposals.vote.session': 'Please sign in again to vote.',
     'proposals.vote.closedConflict':
         'Voting has closed. Refreshing the proposal details.',
 
+    // Proposal Adoption (disabled until #126).
+    'proposals.adopt.action': 'Adopt proposal',
+    'proposals.adopt.title': 'Adopt proposal',
+
+    'proposals.adopt.selectDay': 'Select an itinerary day',
+    'proposals.adopt.dayRequired': 'Select an itinerary day.',
+    'proposals.adopt.required': 'Enter an activity title and start time.',
+    'proposals.adopt.titleTooLong':
+        'Activity title must not exceed 160 characters.',
+    'proposals.adopt.locationTooLong':
+        'Location must not exceed 255 characters.',
+    'proposals.adopt.invalidTime': 'Enter a valid time (HH:mm).',
+    'proposals.adopt.timeRange':
+        'End time must not be earlier than start time.',
+
+    'proposals.adopt.loadingDays': 'Loading itinerary days...',
+    'proposals.adopt.daysError': 'Unable to load itinerary days.',
+    'proposals.adopt.noDays': 'No itinerary days are available.',
+
+    'proposals.adopt.submitting': 'Adopting proposal...',
+    'proposals.adopt.success': 'Adopted activity:',
+
+    'proposals.adopt.majorityLost':
+        'The required majority has changed. Refresh the proposal before retrying.',
+    'proposals.adopt.alreadyAccepted':
+        'This proposal has already been adopted.',
+    'proposals.adopt.invalid': 'Check the activity details and itinerary day.',
+    'proposals.adopt.permission': 'You no longer have access to this trip.',
+    'proposals.adopt.session': 'Please sign in again.',
+    'proposals.adopt.unavailable': 'This proposal is no longer available.',
+    'proposals.adopt.error': 'Unable to adopt this proposal. Please try again.',
+    'proposals.adopt.refreshing': 'Refreshing proposal status...',
+    'proposals.adopt.refreshError':
+        'Unable to refresh the proposal. Retry before adopting.',
 }

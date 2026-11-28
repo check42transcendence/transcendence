@@ -1,5 +1,6 @@
 
 import type { UserSummary } from './common.types.js'
+import type { Activity } from './activities.types.js'
 
 export type ProposalStatus = 'PENDING' | 'ACCEPTED'
 
@@ -38,10 +39,24 @@ export interface VoteRequest {
     decision: VoteDecision
 }
 
+export interface AdoptProposalRequest {
+    itineraryDayId: string
+    title: string
+    startTime: string
+    endTime?: string | null
+    location?: string | null
+    description?: string | null
+}
+
 export interface ProposalListResponse {
     proposals: Proposal[]
 }
 
 export interface ProposalResponse {
     proposal: Proposal
+}
+
+export interface AdoptProposalResult {
+    proposal: Proposal
+    activity: Activity
 }

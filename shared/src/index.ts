@@ -41,6 +41,8 @@ export type {
     Proposal,
     CreateProposalRequest,
 	VoteRequest,
+	AdoptProposalRequest,
+    AdoptProposalResult,
     ProposalListResponse,
     ProposalResponse,
 } from './api/proposals.types.js'
