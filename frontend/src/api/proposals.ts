@@ -1,6 +1,8 @@
 
 import { apiJson, apiPostJson } from '../lib/http/api-client'
 import type {
+    AdoptProposalRequest,
+    AdoptProposalResult,
     CreateProposalRequest,
     ProposalListResponse,
     ProposalResponse,
@@ -43,5 +45,16 @@ export function voteProposal(
             },
             body: JSON.stringify(input),
         },
+    )
+}
+
+export function adoptProposal(
+    tripId: string,
+    proposalId: string,
+    input: AdoptProposalRequest,
+): Promise<AdoptProposalResult> {
+    return apiPostJson<AdoptProposalResult>(
+        `/trips/${tripId}/proposals/${proposalId}/adopt`,
+        input,
     )
 }

@@ -1,5 +1,10 @@
 import { useEffect, useId, useState, type SubmitEvent } from 'react'
-import type { Proposal, VoteDecision } from '@tripcollab/shared'
+
+import type {
+    AdoptProposalResult,
+    Proposal,
+    VoteDecision,
+} from '@tripcollab/shared'
 
 import {
     createProposal,
@@ -18,9 +23,11 @@ import { EmptyState } from '../ui/EmptyState'
 import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { Textarea } from '../ui/Textarea'
+import { AdoptionDialog } from './AdoptionDialog'
 
 type ProposalSectionProps = {
     tripId: string
+    adoptionEnabled?: boolean
 }
 
 // Show Proposal status using the project's shared Badge component.
@@ -34,7 +41,10 @@ function ProposalStatusBadge({ status }: { status: Proposal['status'] }) {
     )
 }
 
-export function ProposalSection({ tripId }: ProposalSectionProps) {
+export function ProposalSection({
+    tripId,
+    adoptionEnabled = false,
+}: ProposalSectionProps) {
     const formId = useId()
 
     // Proposal list state.
@@ -59,6 +69,11 @@ export function ProposalSection({ tripId }: ProposalSectionProps) {
     // Voting request state.
     const [voteLoading, setVoteLoading] = useState(false)
     const [voteError, setVoteError] = useState('')
+    // Proposal selected for Adoption.
+    const [adoptionTarget, setAdoptionTarget] = useState<Proposal | null>(null)
+
+    // Feedback after a successful Adoption response.
+    const [adoptedActivityTitle, setAdoptedActivityTitle] = useState('')
 
     // Load Proposals whenever the Trip changes or a refresh is requested.
     useEffect(() => {
@@ -150,6 +165,33 @@ export function ProposalSection({ tripId }: ProposalSectionProps) {
         setDetailLoading(false)
         setDetailError('')
         setVoteError('')
+    }
+
+    function openAdoption(): void {
+        if (
+            !adoptionEnabled ||
+            voteLoading ||
+            !detail ||
+            detail.status !== 'PENDING' ||
+            !detail.voteSummary.canAdopt
+        ) {
+            return
+        }
+
+        setAdoptionTarget(detail)
+        closeDetail()
+    }
+
+    // Apply the authoritative Adoption response to the list.
+    function handleAdopted(result: AdoptProposalResult): void {
+        setProposals((current) =>
+            current.map((proposal) =>
+                proposal.id === result.proposal.id ? result.proposal : proposal,
+            ),
+        )
+
+        setAdoptedActivityTitle(result.activity.title)
+        setAdoptionTarget(null)
     }
 
     function clearInaccessibleProposal(message: string): void {
@@ -314,7 +356,11 @@ export function ProposalSection({ tripId }: ProposalSectionProps) {
                     {t('proposals.create.action')}
                 </Button>
             </div>
-
+            {adoptionEnabled && adoptedActivityTitle && (
+                <p role="status">
+                    {t('proposals.adopt.success')} {adoptedActivityTitle}
+                </p>
+            )}
             {listLoading && <p role="status">{t('proposals.list.loading')}</p>}
 
             {!listLoading && listError && (
@@ -597,7 +643,19 @@ export function ProposalSection({ tripId }: ProposalSectionProps) {
                                 </p>
                             )}
                         </div>
-
+                        {adoptionEnabled && (
+                            <Button
+                                type="button"
+                                disabled={
+                                    voteLoading ||
+                                    detail.status !== 'PENDING' ||
+                                    !detail.voteSummary.canAdopt
+                                }
+                                onClick={openAdoption}
+                            >
+                                {t('proposals.adopt.action')}
+                            </Button>
+                        )}
                         {voteError && (
                             <p role="alert" className="text-danger">
                                 {voteError}
@@ -606,6 +664,16 @@ export function ProposalSection({ tripId }: ProposalSectionProps) {
                     </div>
                 )}
             </Modal>
+
+            {adoptionEnabled && adoptionTarget && (
+                <AdoptionDialog
+                    key={`${tripId}:${adoptionTarget.id}`}
+                    tripId={tripId}
+                    proposal={adoptionTarget}
+                    onClose={() => setAdoptionTarget(null)}
+                    onAdopted={handleAdopted}
+                />
+            )}
         </section>
     )
 }

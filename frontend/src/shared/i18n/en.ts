@@ -227,7 +227,6 @@ export const en = {
     'proposals.votes.yours': 'Your vote',
     'proposals.votes.notVoted': 'Not voted yet',
 
-
     // Proposal voting controls and request feedback.
     'proposals.vote.title': 'Cast your vote',
     'proposals.vote.agree': 'Vote agree',
@@ -247,5 +246,45 @@ export const en = {
     'proposals.vote.session': 'Please sign in again to vote.',
     'proposals.vote.closedConflict':
         'Voting has closed. Refreshing the proposal details.',
+
+    // Proposal Adoption (disabled until #126).
+    'proposals.adopt.action': 'Adopt proposal',
+    'proposals.adopt.title': 'Adopt proposal',
+
+    'proposals.adopt.selectDay': 'Select an itinerary day',
+    'proposals.adopt.dayRequired': 'Select an itinerary day.',
+    'proposals.adopt.required':
+        'Enter an activity title and start time.',
+    'proposals.adopt.titleTooLong':
+        'Activity title must not exceed 160 characters.',
+    'proposals.adopt.locationTooLong':
+        'Location must not exceed 255 characters.',
+    'proposals.adopt.invalidTime':
+        'Enter a valid time (HH:mm).',
+    'proposals.adopt.timeRange':
+        'End time must not be earlier than start time.',
+
+    'proposals.adopt.loadingDays': 'Loading itinerary days...',
+    'proposals.adopt.daysError':
+        'Unable to load itinerary days.',
+    'proposals.adopt.noDays':
+        'No itinerary days are available.',
+
+    'proposals.adopt.submitting': 'Adopting proposal...',
+    'proposals.adopt.success': 'Adopted activity:',
+
+    'proposals.adopt.majorityLost':
+        'The required majority has changed. Refresh the proposal before retrying.',
+    'proposals.adopt.alreadyAccepted':
+        'This proposal has already been adopted.',
+    'proposals.adopt.invalid':
+        'Check the activity details and itinerary day.',
+    'proposals.adopt.permission':
+        'You no longer have access to this trip.',
+    'proposals.adopt.session': 'Please sign in again.',
+    'proposals.adopt.unavailable':
+        'This proposal is no longer available.',
+    'proposals.adopt.error':
+        'Unable to adopt this proposal. Please try again.',
 
 }
