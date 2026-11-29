@@ -280,11 +280,11 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
     ).toHaveAttribute("aria-pressed", "true");
 
     await ownerDetail
+      .locator("header")
       .getByRole("button", {
         name: "Close",
         exact: true,
       })
-      .filter({ hasText: "Close" })
       .click();
 
     // Member reloads and casts the second AGREE vote.
