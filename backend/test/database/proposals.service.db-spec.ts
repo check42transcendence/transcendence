@@ -62,6 +62,38 @@ describe('ProposalsService database integration', () => {
     });
   }
 
+  // Create one Proposal with two AGREE votes and one valid Day.
+  async function prepareAdoption() {
+    const created = await service.create(ownerId, tripId, input);
+    const proposalId = created.proposal.id;
+
+    const day = await prisma.itineraryDay.create({
+      data: {
+        tripId,
+        dayNumber: 1,
+        date: new Date('2027-01-01T00:00:00.000Z'),
+      },
+    });
+
+    await service.vote(ownerId, tripId, proposalId, {
+      decision: 'AGREE',
+    });
+    await service.vote(memberId, tripId, proposalId, {
+      decision: 'AGREE',
+    });
+
+    return { proposalId, dayId: day.id };
+  }
+  function adoptionInput(dayId: string) {
+    return {
+      itineraryDayId: dayId,
+      title: 'Visit Louvre',
+      startTime: '10:00',
+      endTime: '12:00',
+      location: 'Paris',
+      description: 'Adopted proposal',
+    };
+  }
   beforeAll(async () => {
     vi.stubEnv('DATABASE_URL', getTestDatabaseUrl());
 
@@ -877,4 +909,312 @@ it('avoids deadlock when Trip deletion races with Proposal creation', async () =
     // Voting alone must not adopt the Proposal.
     expect(result.proposal.status).toBe('PENDING');
   });
+
+
+  it('adopts a Proposal and creates one linked Activity', async () => {
+    const { proposalId, dayId } = await prepareAdoption();
+
+    const result = await service.adopt(
+      memberId,
+      tripId,
+      proposalId,
+      adoptionInput(dayId),
+    );
+
+    expect(result.proposal).toMatchObject({
+      id: proposalId,
+      status: 'ACCEPTED',
+      voteSummary: {
+        agreeCount: 2,
+        requiredAgreeCount: 2,
+        canAdopt: false,
+      },
+    });
+
+    expect(result.activity).toMatchObject({
+      tripId,
+      itineraryDayId: dayId,
+      proposalId,
+      title: 'Visit Louvre',
+      startTime: '10:00',
+      endTime: '12:00',
+      version: 1,
+      createdBy: { id: memberId },
+      updatedBy: { id: memberId },
+    });
+
+    expect(
+      await prisma.activity.count({ where: { proposalId } }),
+    ).toBe(1);
+
+    expect(
+      (await prisma.proposal.findUniqueOrThrow({
+        where: { id: proposalId },
+      })).status,
+    ).toBe('ACCEPTED');
+  });
+
+  it('rejects Adoption without strict majority', async () => {
+    const { proposalId, dayId } = await prepareAdoption();
+
+    const third = await createUser('adoption-third');
+    const fourth = await createUser('adoption-fourth');
+
+    await prisma.tripMember.createMany({
+      data: [
+        { tripId, userId: third.id, role: 'MEMBER' },
+        { tripId, userId: fourth.id, role: 'MEMBER' },
+      ],
+    });
+
+    await expect(
+      service.adopt(
+        ownerId, tripId, proposalId, adoptionInput(dayId),
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: {
+        error: { code: 'PROPOSAL_MAJORITY_LOST' },
+      },
+    });
+
+    expect(
+      await prisma.activity.count({ where: { proposalId } }),
+    ).toBe(0);
+
+    const saved = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposalId },
+    });
+
+    expect(saved.status).toBe('PENDING');
+  });
+
+  it('rejects a second Adoption', async () => {
+    const { proposalId, dayId } = await prepareAdoption();
+    const data = adoptionInput(dayId);
+
+    await service.adopt(ownerId, tripId, proposalId, data);
+
+    await expect(
+      service.adopt(memberId, tripId, proposalId, data),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: {
+        error: { code: 'PROPOSAL_ALREADY_ACCEPTED' },
+      },
+    });
+
+    expect(
+      await prisma.activity.count({ where: { proposalId } }),
+    ).toBe(1);
+  });
+
+  it('rejects Adoption by a non-member', async () => {
+    const { proposalId, dayId } = await prepareAdoption();
+
+    await expect(
+      service.adopt(
+        outsiderId,
+        tripId,
+        proposalId,
+        adoptionInput(dayId),
+      ),
+    ).rejects.toMatchObject({
+      status: 404,
+      response: {
+        error: { code: 'TRIP_NOT_FOUND' },
+      },
+    });
+
+    expect(await prisma.activity.count()).toBe(0);
+  });
+
+  it('rejects a Day from another Trip', async () => {
+    const { proposalId } = await prepareAdoption();
+
+    const foreignDay = await prisma.itineraryDay.create({
+      data: {
+        tripId: otherTripId,
+        dayNumber: 1,
+        date: new Date('2027-01-01T00:00:00.000Z'),
+      },
+    });
+
+    await expect(
+      service.adopt(
+        ownerId,
+        tripId,
+        proposalId,
+        adoptionInput(foreignDay.id),
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: {
+        error: { code: 'ACTIVITY_DAY_INVALID' },
+      },
+    });
+
+    expect(await prisma.activity.count()).toBe(0);
+  });
+
+  it('rejects an invalid Activity time range', async () => {
+    const { proposalId, dayId } = await prepareAdoption();
+
+    await expect(
+      service.adopt(ownerId, tripId, proposalId, {
+        ...adoptionInput(dayId),
+        startTime: '18:00',
+        endTime: '09:00',
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: {
+        error: { code: 'VALIDATION_ERROR' },
+      },
+    });
+
+    expect(await prisma.activity.count()).toBe(0);
+    expect(
+      (await prisma.proposal.findUniqueOrThrow({
+        where: { id: proposalId },
+      })).status,
+    ).toBe('PENDING');
+  });
+
+  it('allows exactly one concurrent Adoption', async () => {
+    const { proposalId, dayId } = await prepareAdoption();
+    const data = adoptionInput(dayId);
+
+    const results = await Promise.allSettled([
+      service.adopt(ownerId, tripId, proposalId, data),
+      service.adopt(memberId, tripId, proposalId, data),
+    ]);
+
+    const succeeded = results.filter(
+      (result) => result.status === 'fulfilled',
+    );
+
+    const failed = results.filter(
+      (result) => result.status === 'rejected',
+    );
+
+    expect(succeeded).toHaveLength(1);
+    expect(failed).toHaveLength(1);
+
+    const rejected = failed[0] as PromiseRejectedResult;
+    expect(rejected.reason).toMatchObject({
+      status: 409,
+      response: {
+        error: { code: 'PROPOSAL_ALREADY_ACCEPTED' },
+      },
+    });
+
+    const activities = await prisma.activity.findMany({
+      where: { proposalId },
+    });
+
+    expect(activities).toHaveLength(1);
+    expect(
+      (await prisma.proposal.findUniqueOrThrow({
+        where: { id: proposalId },
+      })).status,
+    ).toBe('ACCEPTED');
+  });
+
+  it('rechecks majority after waiting for the Trip lock', async () => {
+    const { proposalId, dayId } = await prepareAdoption();
+    const client = await testDatabase.connect();
+
+    try {
+      await client.query('BEGIN');
+
+      // Hold the Trip lock in a separate transaction.
+      await client.query(
+        'SELECT id FROM "trip" WHERE id = $1::uuid FOR UPDATE',
+        [tripId],
+      );
+
+      // Adoption must wait for this transaction to finish.
+      const pending = service.adopt(
+        ownerId, tripId, proposalId, adoptionInput(dayId),
+      );
+      void pending.catch(() => undefined);
+
+      // Remove the required majority before releasing the lock.
+      await client.query(
+        `UPDATE proposal_vote SET decision = 'REJECT'
+         WHERE proposal_id = $1::uuid
+           AND user_id = $2::uuid`,
+        [proposalId, memberId],
+      );
+
+      await client.query('COMMIT');
+
+      await expect(pending).rejects.toMatchObject({
+        status: 409,
+        response: {
+          error: { code: 'PROPOSAL_MAJORITY_LOST' },
+        },
+      });
+
+      expect(
+        await prisma.activity.count({ where: { proposalId } }),
+      ).toBe(0);
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
+  });
+
+  it('rolls back Activity when Proposal update fails', async () => {
+    const { proposalId, dayId } = await prepareAdoption();
+
+    // Test-only function that rejects the ACCEPTED transition.
+    await testDatabase.query(`
+      CREATE FUNCTION reject_adoption_in_test()
+      RETURNS trigger
+      LANGUAGE plpgsql
+      AS $$
+      BEGIN
+        IF NEW.status = 'ACCEPTED' THEN
+          RAISE EXCEPTION 'forced adoption rollback';
+        END IF;
+        RETURN NEW;
+      END;
+      $$;
+    `);
+
+    await testDatabase.query(`
+      CREATE TRIGGER reject_adoption_in_test
+      BEFORE UPDATE OF status ON "proposal"
+      FOR EACH ROW
+      EXECUTE FUNCTION reject_adoption_in_test();
+    `);
+
+    try {
+      await expect(
+        service.adopt(
+          ownerId, tripId, proposalId, adoptionInput(dayId),
+        ),
+      ).rejects.toThrow();
+
+      expect(
+        await prisma.activity.count({ where: { proposalId } }),
+      ).toBe(0);
+
+      const saved = await prisma.proposal.findUniqueOrThrow({
+        where: { id: proposalId },
+      });
+
+      expect(saved.status).toBe('PENDING');
+    } finally {
+      await testDatabase.query(
+        'DROP TRIGGER IF EXISTS reject_adoption_in_test ON "proposal"',
+      );
+      await testDatabase.query(
+        'DROP FUNCTION IF EXISTS reject_adoption_in_test()',
+      );
+    }
+  });
+
 });

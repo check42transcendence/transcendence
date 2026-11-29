@@ -4,12 +4,14 @@ import {
   Inject,
   NotFoundException,
   ConflictException,
+  BadRequestException
 } from '@nestjs/common';
 
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { CreateProposalDto } from './dto/create-proposal.dto.js';
 import { VoteProposalDto } from './dto/vote-proposal.dto.js';
+import { AdoptProposalDto } from './dto/adopt-proposal.dto.js';
 
 type ProposalRecord = {
   id: string;
@@ -27,6 +29,19 @@ type ProposalRecord = {
     decision: 'AGREE' | 'REJECT';
   }[];
 };
+
+type AdoptionIds = {
+  userId: string;
+  tripId: string;
+  proposalId: string;
+};
+
+type AdoptedActivityRecord = Prisma.ActivityGetPayload<{
+  include: {
+    creator: { select: { id: true; username: true } };
+    editor: { select: { id: true; username: true } };
+  };
+}>;
 
 @Injectable()
 export class ProposalsService {
@@ -312,6 +327,242 @@ private async lockTrip(
           userId,
         ),
       };
+    });
+  }
+
+  // Serialize Adoption with membership and voting mutations.
+  private async lockAdoptionTrip(
+    tx: Prisma.TransactionClient,
+    tripId: string,
+  ): Promise<void> {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "trip"
+      WHERE id = ${tripId}::uuid
+      FOR UPDATE
+    `;
+
+    if (rows.length === 0) {
+      this.tripNotFound();
+    }
+  }
+
+  // Lock only the Proposal belonging to this Trip.
+  private async lockAdoptionProposal(
+    tx: Prisma.TransactionClient,
+    tripId: string,
+    proposalId: string,
+  ): Promise<string | null> {
+    const rows = await tx.$queryRaw<Array<{ status: string }>>`
+      SELECT status FROM "proposal"
+      WHERE id = ${proposalId}::uuid
+        AND trip_id = ${tripId}::uuid
+      FOR UPDATE
+    `;
+
+    return rows[0]?.status ?? null;
+  }
+
+  private adoptionConflict(
+    code: string,
+    message: string,
+  ): never {
+    throw new ConflictException({
+      error: {
+        code,
+        message,
+        details: {},
+      },
+    });
+  }
+
+
+  // Read votes belonging only to current Trip members.
+  private async adoptionSnapshot(
+    tx: Prisma.TransactionClient,
+    tripId: string,
+    proposalId: string,
+  ) {
+    const proposal = await tx.proposal.findUniqueOrThrow({
+      where: { id: proposalId },
+      include: {
+        creator: {
+          select: { id: true, username: true },
+        },
+        votes: {
+          where: {
+            user: {
+              memberships: { some: { tripId } },
+            },
+          },
+          select: { userId: true, decision: true },
+        },
+      },
+    });
+
+    const participantCount = await tx.tripMember.count({
+      where: { tripId },
+    });
+
+    return { proposal, participantCount };
+  }
+
+  // Validate the Day and local time range before writing.
+  private async validateAdoptionSchedule(
+    tx: Prisma.TransactionClient,
+    tripId: string,
+    input: AdoptProposalDto,
+  ): Promise<void> {
+    const day = await tx.itineraryDay.findFirst({
+      where: { id: input.itineraryDayId, tripId },
+      select: { id: true },
+    });
+
+    if (!day) {
+      throw new BadRequestException({
+        error: {
+          code: 'ACTIVITY_DAY_INVALID',
+          message: 'Itinerary day is not available',
+          details: {},
+        },
+      });
+    }
+
+    if (input.endTime && input.endTime < input.startTime) {
+      throw new BadRequestException({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'End time precedes start time',
+          details: {},
+        },
+      });
+    }
+  }
+
+  // Convert a local HH:mm value into a Prisma Date object.
+  private toDatabaseTime(value: string): Date {
+    return new Date(`1970-01-01T${value}:00.000Z`);
+  }
+
+  // Create the Activity in the caller's transaction.
+  private async createAdoptedActivity(
+    tx: Prisma.TransactionClient,
+    ids: AdoptionIds,
+    input: AdoptProposalDto,
+  ) {
+    return tx.activity.create({
+      data: {
+        tripId: ids.tripId,
+        itineraryDayId: input.itineraryDayId,
+        proposalId: ids.proposalId,
+        title: input.title,
+        startTime: this.toDatabaseTime(input.startTime),
+        endTime: input.endTime
+          ? this.toDatabaseTime(input.endTime)
+          : null,
+        location: input.location?.trim() || null,
+        description: input.description?.trim() || null,
+        createdBy: ids.userId,
+        updatedBy: ids.userId,
+      },
+      include: {
+        creator: { select: { id: true, username: true } },
+        editor: { select: { id: true, username: true } },
+      },
+    });
+  }
+
+  // Convert Prisma Activity into the public REST shape.
+  private toAdoptedActivity(activity: AdoptedActivityRecord) {
+    return {
+      id: activity.id,
+      tripId: activity.tripId,
+      itineraryDayId: activity.itineraryDayId,
+      proposalId: activity.proposalId,
+      title: activity.title,
+      startTime: activity.startTime.toISOString().slice(11, 16),
+      endTime: activity.endTime
+        ? activity.endTime.toISOString().slice(11, 16)
+        : null,
+      location: activity.location,
+      description: activity.description,
+      version: activity.version,
+      createdBy: activity.creator,
+      updatedBy: activity.editor,
+      createdAt: activity.createdAt.toISOString(),
+      updatedAt: activity.updatedAt.toISOString(),
+    };
+  }
+
+  // Adopt only after checking the current locked database state.
+  async adopt(
+    userId: string,
+    tripId: string,
+    proposalId: string,
+    input: AdoptProposalDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      // One lock order for Vote, Membership, and Adoption.
+      await this.lockAdoptionTrip(tx, tripId);
+      const status = await this.lockAdoptionProposal(
+        tx, tripId, proposalId,
+      );
+      await this.requireTripMember(tx, userId, tripId);
+
+      if (status === null) {
+        throw new NotFoundException({
+          error: {
+            code: 'PROPOSAL_NOT_FOUND',
+            message: 'Proposal not found',
+            details: {},
+          },
+        });
+      }
+
+      if (status !== 'PENDING') {
+        this.adoptionConflict(
+          'PROPOSAL_ALREADY_ACCEPTED',
+          'Proposal already accepted',
+        );
+      }
+
+      // Never trust the previously displayed majority.
+      const snapshot = await this.adoptionSnapshot(
+        tx, tripId, proposalId,
+      );
+      const current = this.toResponse(
+        snapshot.proposal, snapshot.participantCount, userId,
+      );
+
+      if (!current.voteSummary.canAdopt) {
+        this.adoptionConflict(
+          'PROPOSAL_MAJORITY_LOST',
+          'Proposal majority was lost',
+        );
+      }
+
+      await this.validateAdoptionSchedule(tx, tripId, input);
+
+      // Both writes use the same transaction client.
+      const activity = await this.createAdoptedActivity(
+        tx, { userId, tripId, proposalId }, input,
+      );
+      const updated = await tx.proposal.update({
+        where: { id: proposalId },
+        data: { status: 'ACCEPTED' },
+      });
+
+      return {
+        proposal: this.toResponse(
+          { ...snapshot.proposal, status: updated.status },
+          snapshot.participantCount,
+          userId,
+        ),
+        activity: this.toAdoptedActivity(activity),
+      };
+    }, {
+      maxWait: 10000,
+      timeout: 15000,
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
     });
   }
 
