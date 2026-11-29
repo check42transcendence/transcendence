@@ -28,6 +28,7 @@ import { AdoptionDialog } from './AdoptionDialog'
 type ProposalSectionProps = {
     tripId: string
     adoptionEnabled?: boolean
+    onAdopted?: () => void
 }
 
 // Show Proposal status using the project's shared Badge component.
@@ -44,6 +45,7 @@ function ProposalStatusBadge({ status }: { status: Proposal['status'] }) {
 export function ProposalSection({
     tripId,
     adoptionEnabled = false,
+    onAdopted,
 }: ProposalSectionProps) {
     const formId = useId()
 
@@ -182,7 +184,7 @@ export function ProposalSection({
         closeDetail()
     }
 
-    // Apply the authoritative Adoption response to the list.
+    // Apply the authoritative Adoption response and notify the Workspace.
     function handleAdopted(result: AdoptProposalResult): void {
         setProposals((current) =>
             current.map((proposal) =>
@@ -192,6 +194,7 @@ export function ProposalSection({
 
         setAdoptedActivityTitle(result.activity.title)
         setAdoptionTarget(null)
+        onAdopted?.()
     }
 
     function handleProposalUpdated(latest: Proposal): void {

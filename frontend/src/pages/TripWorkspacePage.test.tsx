@@ -6,11 +6,14 @@ import {
     fireEvent,
     render,
     screen,
+    waitFor,
     within,
 } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type {
+    Activity,
     MembershipRole,
+    Proposal,
     TripDetail,
     ItineraryDay,
 } from '@tripcollab/shared'
@@ -19,9 +22,8 @@ import { HomePage } from './HomePage'
 import { CurrentPath } from '../test-utils/CurrentPath'
 
 vi.mock('../realtime/socket', async () => {
-    const { createFakeRealtimeSocketModule } = await import(
-        '../test-utils/fake_realtime_socket'
-    )
+    const { createFakeRealtimeSocketModule } =
+        await import('../test-utils/fake_realtime_socket')
 
     return createFakeRealtimeSocketModule()
 })
@@ -342,4 +344,175 @@ it('preserves the workspace and allows retry when deletion fails', async () => {
             .getByRole('button', { name: 'Cancel' })
             .hasAttribute('disabled'),
     ).toBe(false)
+})
+it('adopts a Proposal and refreshes the itinerary', async () => {
+    const baselineFetch = mockWorkspaceRequests()
+
+    const pending: Proposal = {
+        id: 'proposal-1',
+        tripId: trip.id,
+        title: 'Visit Louvre',
+        description: null,
+        status: 'PENDING',
+        createdBy: trip.createdBy,
+        createdAt: '2026-11-03T10:00:00.000Z',
+        voteSummary: {
+            agreeCount: 2,
+            rejectCount: 0,
+            pendingCount: 0,
+            participantCount: 2,
+            requiredAgreeCount: 2,
+            canAdopt: true,
+        },
+        currentUserDecision: 'AGREE',
+    }
+
+    const activity: Activity = {
+        id: 'activity-1',
+        tripId: trip.id,
+        itineraryDayId: days[0].id,
+        proposalId: pending.id,
+        title: pending.title,
+        startTime: '10:00',
+        endTime: null,
+        location: null,
+        description: null,
+        version: 1,
+        createdBy: trip.createdBy,
+        updatedBy: trip.createdBy,
+        createdAt: '2026-11-03T10:00:00.000Z',
+        updatedAt: '2026-11-03T10:00:00.000Z',
+    }
+
+    let currentProposal = pending
+    let savedActivities: Activity[] = []
+
+    const fakeFetch = vi.fn(
+        async (url: string, options?: RequestInit): Promise<Response> => {
+            const method = options?.method ?? 'GET'
+
+            if (url === `${tripPath}/proposals` && method === 'GET') {
+                return jsonResponse({ proposals: [currentProposal] })
+            }
+
+            if (
+                url === `${tripPath}/proposals/${pending.id}` &&
+                method === 'GET'
+            ) {
+                return jsonResponse({ proposal: currentProposal })
+            }
+
+            if (
+                url === `${tripPath}/proposals/${pending.id}/adopt` &&
+                method === 'POST'
+            ) {
+                currentProposal = {
+                    ...pending,
+                    status: 'ACCEPTED',
+                    voteSummary: {
+                        ...pending.voteSummary,
+                        canAdopt: false,
+                    },
+                }
+
+                savedActivities = [activity]
+
+                return jsonResponse(
+                    {
+                        proposal: currentProposal,
+                        activity,
+                    },
+                    201,
+                )
+            }
+
+            if (url === `${tripPath}/activities` && method === 'GET') {
+                return jsonResponse({ activities: savedActivities })
+            }
+
+            return baselineFetch(url, options)
+        },
+    )
+
+    vi.stubGlobal('fetch', fakeFetch)
+    renderWorkspace()
+
+    await screen.findByText('Visit Louvre')
+
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }))
+
+    const detail = await screen.findByRole('dialog', {
+        name: 'Proposal details',
+    })
+
+    fireEvent.click(
+        within(detail).getByRole('button', {
+            name: 'Adopt proposal',
+        }),
+    )
+
+    const dialog = await screen.findByRole('dialog', {
+        name: 'Adopt proposal',
+    })
+
+    await within(dialog).findByRole('option', {
+        name: 'Day 1 · 2026-11-03',
+    })
+
+    fireEvent.change(within(dialog).getByLabelText('Day'), {
+        target: { value: days[0].id },
+    })
+
+    fireEvent.change(within(dialog).getByLabelText('Start time'), {
+        target: { value: '10:00' },
+    })
+
+    fireEvent.click(
+        within(dialog).getByRole('button', {
+            name: 'Adopt proposal',
+        }),
+    )
+
+    await screen.findByText('Adopted activity: Visit Louvre')
+
+    await waitFor(() => {
+        expect(screen.getByText('Accepted')).not.toBeNull()
+    })
+
+    const dayItem = screen
+        .getByRole('heading', { name: 'Day 1', level: 3 })
+        .closest('li')
+
+    if (!dayItem) {
+        throw new Error('Itinerary day not found')
+    }
+
+    await within(dayItem).findByRole('heading', {
+        name: 'Visit Louvre',
+        level: 4,
+    })
+
+    const activityGets = fakeFetch.mock.calls.filter(
+        ([url, options]) =>
+            url === `${tripPath}/activities` && !options?.method,
+    )
+
+    expect(activityGets).toHaveLength(2)
+
+    const adoptPosts = fakeFetch.mock.calls.filter(
+        ([url, options]) =>
+            url === `${tripPath}/proposals/${pending.id}/adopt` &&
+            options?.method === 'POST',
+    )
+
+    expect(adoptPosts).toHaveLength(1)
+
+    expect(JSON.parse(String(adoptPosts[0][1]?.body))).toEqual({
+        itineraryDayId: days[0].id,
+        title: pending.title,
+        startTime: '10:00',
+        endTime: null,
+        location: null,
+        description: null,
+    })
 })

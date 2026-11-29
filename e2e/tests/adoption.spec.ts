@@ -1,0 +1,457 @@
+import { randomUUID } from "node:crypto";
+import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+const password = "example-password";
+const baseURL =
+  process.env.E2E_BASE_URL ?? "https://transcendence-e2e-frontend-1";
+
+async function registerAndLogin(page: Page, username: string): Promise<void> {
+  await page.goto("/register");
+
+  await page
+    .getByLabel("Email", { exact: true })
+    .fill(`${username}@example.com`);
+  await page.getByLabel("Username", { exact: true }).fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Confirm password", { exact: true }).fill(password);
+
+  await page
+    .getByRole("button", {
+      name: "Create account",
+      exact: true,
+    })
+    .click();
+
+  await expect(
+    page.getByText("Account created. Please sign in."),
+  ).toBeVisible();
+
+  // Navigate to Login and wait for the page to render.
+  await page
+    .getByRole("button", {
+      name: "Sign in",
+      exact: true,
+    })
+    .click();
+
+  await expect(page).toHaveURL(/\/login$/);
+
+  await expect(
+    page.getByRole("heading", { name: "Welcome back" }),
+  ).toBeVisible();
+
+  // Fill the Login form, not the previous Register form.
+  const emailInput = page.getByLabel("Email", { exact: true });
+
+  await emailInput.fill(`${username}@example.com`);
+
+  await expect(emailInput).toHaveValue(`${username}@example.com`);
+
+  await page.getByLabel("Password", { exact: true }).fill(password);
+
+  // Wait for the real Login API response.
+  const loginResponsePromise = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/auth/login") &&
+      response.request().method() === "POST",
+  );
+
+  await page
+    .getByRole("button", {
+      name: "Sign in",
+      exact: true,
+    })
+    .click();
+
+  const loginResponse = await loginResponsePromise;
+  expect(loginResponse.status()).toBe(200);
+
+  await expect(page).toHaveURL(/\/home$/);
+}
+
+function formatDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+async function openProposal(page: Page, title: string) {
+  const section = page
+    .getByRole("heading", {
+      name: "Proposals",
+      exact: true,
+    })
+    .locator("xpath=ancestor::section[1]");
+
+  const proposalItem = section
+    .getByRole("heading", {
+      name: title,
+      exact: true,
+    })
+    .locator("xpath=ancestor::li[1]");
+
+  await proposalItem
+    .getByRole("button", {
+      name: "View details",
+    })
+    .click();
+
+  const detail = page.getByRole("dialog", {
+    name: "Proposal details",
+  });
+
+  await expect(detail).toBeVisible();
+  return detail;
+}
+
+test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
+  test.setTimeout(90000);
+
+  const suffix = randomUUID();
+  const ownerUsername = `adopt-owner-${suffix}`;
+  const memberUsername = `adopt-member-${suffix}`;
+
+  const tripTitle = `Adoption E2E ${suffix.slice(0, 8)}`;
+  const proposalTitle = `Visit Louvre ${suffix.slice(0, 8)}`;
+
+  const ownerContext = await browser.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+  });
+
+  const memberContext = await browser.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+  });
+
+  try {
+    const ownerPage = await ownerContext.newPage();
+    const memberPage = await memberContext.newPage();
+
+    // Register two independent users.
+    await registerAndLogin(ownerPage, ownerUsername);
+    await registerAndLogin(memberPage, memberUsername);
+
+    // Create a Trip with future itinerary days.
+    await ownerPage
+      .getByRole("link", {
+        name: "Create trip",
+      })
+      .click();
+
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() + 14);
+
+    const endDate = new Date(startDate);
+    endDate.setDate(endDate.getDate() + 1);
+
+    await ownerPage
+      .getByLabel("Trip title", {
+        exact: true,
+      })
+      .fill(tripTitle);
+
+    await ownerPage
+      .getByLabel("Trip destination", {
+        exact: true,
+      })
+      .fill("Paris");
+
+    await ownerPage
+      .getByLabel("Start date", {
+        exact: true,
+      })
+      .fill(formatDate(startDate));
+
+    await ownerPage
+      .getByLabel("End date", {
+        exact: true,
+      })
+      .fill(formatDate(endDate));
+
+    await ownerPage
+      .getByRole("button", {
+        name: "Create trip",
+        exact: true,
+      })
+      .click();
+
+    await expect(ownerPage).toHaveURL(/\/trips\/[0-9a-f-]+$/);
+
+    const workspaceUrl = ownerPage.url();
+    const tripId = new URL(workspaceUrl).pathname.split("/").pop();
+
+    if (!tripId) throw new Error("Missing Trip ID");
+
+    // Invite the second user.
+    await ownerPage
+      .getByRole("button", {
+        name: "Invite member",
+      })
+      .click();
+
+    const inviteDialog = ownerPage.getByRole("dialog", {
+      name: "Invite a member",
+    });
+
+    await inviteDialog
+      .getByLabel("Username", {
+        exact: true,
+      })
+      .fill(memberUsername);
+
+    await inviteDialog
+      .getByRole("button", {
+        name: "Invite member",
+      })
+      .click();
+
+    await expect(inviteDialog.getByText("Invitation sent.")).toBeVisible();
+    await inviteDialog
+      .getByRole("button", {
+        name: "Cancel",
+        exact: true,
+      })
+      .click();
+
+    await expect(inviteDialog).not.toBeVisible();
+    // Member accepts the invitation.
+    await memberPage.reload();
+
+    await memberPage
+      .getByRole("button", {
+        name: "Accept",
+        exact: true,
+      })
+      .click();
+
+    await expect(
+      memberPage.getByRole("link", {
+        name: tripTitle,
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await memberPage.goto(workspaceUrl);
+
+    // Owner creates a Proposal.
+    await ownerPage
+      .getByRole("button", {
+        name: "Create proposal",
+        exact: true,
+      })
+      .click();
+
+    const createDialog = ownerPage.getByRole("dialog", {
+      name: "Create a proposal",
+    });
+
+    await createDialog.getByLabel("Proposal title").fill(proposalTitle);
+
+    await createDialog
+      .getByRole("button", {
+        name: "Create proposal",
+      })
+      .click();
+
+    await expect(
+      ownerPage.getByRole("heading", {
+        name: proposalTitle,
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    // Owner casts the first AGREE vote.
+    const ownerDetail = await openProposal(ownerPage, proposalTitle);
+
+    await ownerDetail
+      .getByRole("button", {
+        name: "Vote agree",
+      })
+      .click();
+
+    await expect(
+      ownerDetail.getByRole("button", {
+        name: "Vote agree",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    await ownerDetail
+      .getByRole("button", {
+        name: "Close",
+        exact: true,
+      })
+      .filter({ hasText: "Close" })
+      .click();
+
+    // Member reloads and casts the second AGREE vote.
+    await memberPage.reload();
+
+    const memberDetail = await openProposal(memberPage, proposalTitle);
+
+    await memberDetail
+      .getByRole("button", {
+        name: "Vote agree",
+      })
+      .click();
+
+    await expect(
+      memberDetail.getByRole("button", {
+        name: "Vote agree",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    // Owner reloads to get the authoritative majority.
+    await ownerPage.reload();
+
+    const readyDetail = await openProposal(ownerPage, proposalTitle);
+
+    const openAdoptButton = readyDetail.getByRole("button", {
+      name: "Adopt proposal",
+    });
+
+    await expect(openAdoptButton).toBeEnabled();
+    await openAdoptButton.click();
+
+    const adoptDialog = ownerPage.getByRole("dialog", {
+      name: "Adopt proposal",
+    });
+
+    await expect(adoptDialog).toBeVisible();
+
+    // Validate that a Day is required.
+    await adoptDialog
+      .getByRole("button", {
+        name: "Adopt proposal",
+      })
+      .click();
+
+    await expect(
+      adoptDialog.getByText("Select an itinerary day."),
+    ).toBeVisible();
+
+    // Fill the Activity schedule.
+    await adoptDialog
+      .getByLabel("Day", {
+        exact: true,
+      })
+      .selectOption({ index: 1 });
+
+    await adoptDialog.getByLabel("Start time").fill("10:00");
+
+    await adoptDialog.getByLabel("End time (optional)").fill("12:00");
+
+    // Submit to the real Adoption backend.
+    await adoptDialog
+      .getByRole("button", {
+        name: "Adopt proposal",
+      })
+      .click();
+
+    await expect(
+      ownerPage.getByText(`Adopted activity: ${proposalTitle}`),
+    ).toBeVisible();
+
+    // The adopted Activity appears in Day 1 without reload.
+    const dayOne = ownerPage
+      .getByRole("heading", {
+        name: "Day 1",
+        exact: true,
+      })
+      .locator("xpath=ancestor::li[1]");
+
+    await expect(
+      dayOne.getByRole("heading", {
+        name: proposalTitle,
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    // Verify persistence after reloading the Workspace.
+    await ownerPage.reload();
+
+    const persistedDay = ownerPage
+      .getByRole("heading", {
+        name: "Day 1",
+        exact: true,
+      })
+      .locator("xpath=ancestor::li[1]");
+
+    await expect(
+      persistedDay.getByRole("heading", {
+        name: proposalTitle,
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const proposalSection = ownerPage
+      .getByRole("heading", {
+        name: "Proposals",
+        exact: true,
+      })
+      .locator("xpath=ancestor::section[1]");
+
+    await expect(
+      proposalSection.getByText("Accepted", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    // An ACCEPTED Proposal cannot be adopted again.
+    const acceptedDetail = await openProposal(ownerPage, proposalTitle);
+
+    await expect(
+      acceptedDetail.getByRole("button", {
+        name: "Adopt proposal",
+      }),
+    ).toBeDisabled();
+
+    // Verify one linked Activity using the real REST API.
+    const proposalsResponse = await ownerPage.request.get(
+      `/api/trips/${tripId}/proposals`,
+    );
+
+    expect(proposalsResponse.ok()).toBe(true);
+
+    const proposalData = (await proposalsResponse.json()) as {
+      proposals: Array<{
+        id: string;
+        title: string;
+        status: string;
+      }>;
+    };
+
+    const savedProposal = proposalData.proposals.find(
+      (proposal) => proposal.title === proposalTitle,
+    );
+
+    expect(savedProposal?.status).toBe("ACCEPTED");
+
+    const activitiesResponse = await ownerPage.request.get(
+      `/api/trips/${tripId}/activities`,
+    );
+
+    expect(activitiesResponse.ok()).toBe(true);
+
+    const activityData = (await activitiesResponse.json()) as {
+      activities: Array<{
+        id: string;
+        title: string;
+        proposalId: string | null;
+      }>;
+    };
+
+    const linkedActivities = activityData.activities.filter(
+      (activity) => activity.proposalId === savedProposal?.id,
+    );
+
+    expect(linkedActivities).toHaveLength(1);
+    expect(linkedActivities[0].title).toBe(proposalTitle);
+  } finally {
+    await ownerContext.close();
+    await memberContext.close();
+  }
+});

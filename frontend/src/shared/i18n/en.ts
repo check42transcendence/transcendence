@@ -243,7 +243,7 @@ export const en = {
     'proposals.vote.closedConflict':
         'Voting has closed. Refreshing the proposal details.',
 
-    // Proposal Adoption (disabled until #126).
+    // Proposal Adoption 
     'proposals.adopt.action': 'Adopt proposal',
     'proposals.adopt.title': 'Adopt proposal',
 
