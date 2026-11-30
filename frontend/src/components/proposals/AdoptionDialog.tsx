@@ -103,6 +103,7 @@ export function AdoptionDialog({
     const [requestError, setRequestError] = useState('')
     const [refreshingProposal, setRefreshingProposal] = useState(false)
     const [proposalRefreshFailed, setProposalRefreshFailed] = useState(false)
+    const [accessBlocked, setAccessBlocked] = useState(false)
     const [draft, setDraft] = useState<AdoptProposalRequest>({
         itineraryDayId: '',
         title: proposal?.title ?? '',
@@ -185,7 +186,8 @@ export function AdoptionDialog({
             daysLoading ||
             daysError ||
             refreshingProposal ||
-            proposalRefreshFailed
+            proposalRefreshFailed ||
+            accessBlocked
         ) {
             return
         }
@@ -219,12 +221,23 @@ export function AdoptionDialog({
         } catch (error) {
             setRequestError(adoptionError(error))
 
-            if (
-                error instanceof ApiError &&
-                (error.code === 'PROPOSAL_MAJORITY_LOST' ||
-                    error.code === 'PROPOSAL_ALREADY_ACCEPTED')
-            ) {
-                await refreshProposal()
+            if (error instanceof ApiError) {
+                if (
+                    error.code === 'AUTHENTICATION_REQUIRED' ||
+                    error.code === 'TRIP_NOT_FOUND' ||
+                    error.code === 'MEMBERSHIP_REQUIRED' ||
+                    error.code === 'ACCESS_DENIED' ||
+                    error.code === 'PROPOSAL_NOT_FOUND'
+                ) {
+                    setAccessBlocked(true)
+                }
+
+                if (
+                    error.code === 'PROPOSAL_MAJORITY_LOST' ||
+                    error.code === 'PROPOSAL_ALREADY_ACCEPTED'
+                ) {
+                    await refreshProposal()
+                }
             }
         } finally {
             setSubmitting(false)
@@ -258,6 +271,7 @@ export function AdoptionDialog({
                             days.length === 0 ||
                             refreshingProposal ||
                             proposalRefreshFailed ||
+                            accessBlocked ||
                             proposal?.status !== 'PENDING' ||
                             !proposal?.voteSummary.canAdopt
                         }

@@ -2,11 +2,12 @@ import { useState, useEffect } from 'react'
 import { Link, useParams, useNavigate } from 'react-router'
 import { ApiError } from '../lib/http/api-error'
 import { getTrip, getTripDays, deleteTrip } from '../api/trips'
-import type { 
-	TripDetail, 
-	ItineraryDay,
-	RealtimeEventName,
-	RealtimeEnvelope, } from '@tripcollab/shared'
+import type {
+    TripDetail,
+    ItineraryDay,
+    RealtimeEventName,
+    RealtimeEnvelope,
+} from '@tripcollab/shared'
 import { PageContainer } from '../components/layout/PageContainer'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
@@ -29,9 +30,7 @@ function logRealtimeEvent(
 }
 
 // Log subscription status changes during development.
-function logRealtimeStatus(
-    status: TripSubscriptionStatus,
-): void {
+function logRealtimeStatus(status: TripSubscriptionStatus): void {
     if (import.meta.env.DEV) {
         console.debug('[realtime] subscription', status)
     }
@@ -43,8 +42,8 @@ export function TripWorkspacePage() {
     const tripId = params.tripId
     const navigate = useNavigate()
 
-	// Subscribe to realtime events for the current Trip.
-	useTripRealtime(tripId, {
+    // Subscribe to realtime events for the current Trip.
+    useTripRealtime(tripId, {
         onEvent: logRealtimeEvent,
         onStatusChange: logRealtimeStatus,
     })
@@ -60,7 +59,8 @@ export function TripWorkspacePage() {
     const [deleteOpen, setDeleteOpen] = useState(false)
     const [deleteLoading, setDeleteLoading] = useState(false)
     const [deleteError, setDeleteError] = useState('')
-
+    // Refresh the itinerary after a successful Proposal adoption.
+    const [activityRefreshVersion, setActivityRefreshVersion] = useState(0)
     // Load trip details and fixed days when the route's trip ID changes.
     useEffect(() => {
         let active = true
@@ -241,12 +241,23 @@ export function TripWorkspacePage() {
 
             {/* Itinerary and Activities */}
             {!tripLoading && !tripError && trip && (
-                <TripItinerarySection tripId={trip.id} days={days} />
+                <TripItinerarySection
+                    tripId={trip.id}
+                    days={days}
+                    refreshVersion={activityRefreshVersion}
+                />
             )}
 
             {/* Proposal */}
             {!tripLoading && !tripError && trip && (
-                <ProposalSection key={trip.id} tripId={trip.id} />
+                <ProposalSection
+                    key={trip.id}
+                    tripId={trip.id}
+                    adoptionEnabled
+                    onAdopted={() =>
+                        setActivityRefreshVersion((version) => version + 1)
+                    }
+                />
             )}
 
             {/* Members */}

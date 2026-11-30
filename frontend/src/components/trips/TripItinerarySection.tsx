@@ -20,12 +20,14 @@ import { t } from '../../shared/i18n/translation'
 type TripItinerarySectionProps = {
     tripId: string
     days: ItineraryDay[]
+    refreshVersion?: number
 }
 
 // Display the trip's fixed itinerary days and their activities.
 export function TripItinerarySection({
     tripId,
     days,
+    refreshVersion = 0,
 }: TripItinerarySectionProps) {
     const createFormId = useId()
     const editFormId = useId()
@@ -97,7 +99,7 @@ export function TripItinerarySection({
         return () => {
             active = false
         }
-    }, [tripId])
+    }, [tripId, refreshVersion])
 
     // Start a fresh activity form for the selected day.
     function openCreateDialog(day: ItineraryDay): void {
@@ -168,10 +170,7 @@ export function TripItinerarySection({
         setDeleteError('')
 
         try {
-            const deleteResult = await deleteActivity(
-                tripId,
-                deleteTarget.id,
-            )
+            const deleteResult = await deleteActivity(tripId, deleteTarget.id)
 
             setActivities((previous) =>
                 previous.filter(
@@ -355,7 +354,9 @@ export function TripItinerarySection({
                                 {!activitiesLoading &&
                                     !activitiesError &&
                                     dayActivities.length === 0 && (
-                                        <EmptyState title={t('activities.empty')} />
+                                        <EmptyState
+                                            title={t('activities.empty')}
+                                        />
                                     )}
 
                                 {!activitiesLoading && !activitiesError && (
@@ -380,19 +381,35 @@ export function TripItinerarySection({
 
                                                     {activity.description && (
                                                         <p className="whitespace-pre-wrap wrap-break-word">
-                                                            {activity.description}
+                                                            {
+                                                                activity.description
+                                                            }
                                                         </p>
                                                     )}
 
                                                     <div className="text-small text-muted wrap-break-word">
                                                         <p>
-                                                            {t('activities.createdBy')}:{' '}
-                                                            {activity.createdBy.username}
+                                                            {t(
+                                                                'activities.createdBy',
+                                                            )}
+                                                            :{' '}
+                                                            {
+                                                                activity
+                                                                    .createdBy
+                                                                    .username
+                                                            }
                                                         </p>
 
                                                         <p>
-                                                            {t('activities.updatedBy')}:{' '}
-                                                            {activity.updatedBy.username}
+                                                            {t(
+                                                                'activities.updatedBy',
+                                                            )}
+                                                            :{' '}
+                                                            {
+                                                                activity
+                                                                    .updatedBy
+                                                                    .username
+                                                            }
                                                         </p>
                                                     </div>
 
@@ -401,19 +418,28 @@ export function TripItinerarySection({
                                                             type="button"
                                                             variant="secondary"
                                                             onClick={() =>
-                                                                openEditDialog(activity)}
+                                                                openEditDialog(
+                                                                    activity,
+                                                                )
+                                                            }
                                                         >
-                                                            {t('activities.actions.edit')}
+                                                            {t(
+                                                                'activities.actions.edit',
+                                                            )}
                                                         </Button>
 
                                                         <Button
                                                             type="button"
                                                             variant="danger"
                                                             onClick={() =>
-                                                                setDeleteTarget(activity)
+                                                                setDeleteTarget(
+                                                                    activity,
+                                                                )
                                                             }
                                                         >
-                                                            {t('activities.actions.delete')}
+                                                            {t(
+                                                                'activities.actions.delete',
+                                                            )}
                                                         </Button>
                                                     </div>
                                                 </Card>
@@ -731,7 +757,9 @@ export function TripItinerarySection({
                                     </dt>
                                     <dd>
                                         {days.find(
-                                            (day) => day.id === latestActivity.itineraryDayId,
+                                            (day) =>
+                                                day.id ===
+                                                latestActivity.itineraryDayId,
                                         )?.date ?? '—'}
                                     </dd>
                                 </div>
@@ -790,6 +818,6 @@ export function TripItinerarySection({
                     )}
                 </form>
             </Modal>
-        </section >
+        </section>
     )
 }

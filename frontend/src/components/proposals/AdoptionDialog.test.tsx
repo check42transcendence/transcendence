@@ -475,6 +475,16 @@ describe('AdoptionDialog', () => {
             'Unable to adopt this proposal. Please try again.',
             500,
         ],
+        [
+            'ACTIVITY_DAY_INVALID',
+            'Check the activity details and itinerary day.',
+            400,
+        ],
+        [
+            'MEMBERSHIP_REQUIRED',
+            'You no longer have access to this trip.',
+            403
+        ],
     ] as const)(
         'preserves the draft after %s',
         async (code, message, status) => {
@@ -544,5 +554,51 @@ describe('AdoptionDialog', () => {
                 ([, options]) => options?.method === 'POST',
             ),
         ).toHaveLength(0)
+    })
+
+    it.each([
+        ['AUTHENTICATION_REQUIRED', 401],
+        ['MEMBERSHIP_REQUIRED', 403],
+        ['ACCESS_DENIED', 403],
+        ['TRIP_NOT_FOUND', 404],
+        ['PROPOSAL_NOT_FOUND', 404],
+    ] as const)('blocks another Adoption after %s', async (code, status) => {
+        const fakeFetch = mockRequests(code, status)
+
+        render(
+            <AdoptionDialog
+                tripId="trip-1"
+                proposal={proposal}
+                onClose={vi.fn()}
+                onAdopted={vi.fn()}
+                onProposalUpdated={vi.fn()}
+            />,
+        )
+
+        const dialog = await readyDialog()
+        fillValidDraft(dialog)
+
+        const adoptButton = within(dialog).getByRole('button', {
+            name: 'Adopt proposal',
+        })
+
+        fireEvent.click(adoptButton)
+
+        await within(dialog).findByRole('alert')
+
+        await waitFor(() => {
+            expect(adoptButton).toHaveProperty('disabled', true)
+        })
+
+        expect(within(dialog).getByLabelText('Start time')).toHaveProperty(
+            'value',
+            '10:00',
+        )
+
+        expect(
+            fakeFetch.mock.calls.filter(
+                ([, options]) => options?.method === 'POST',
+            ),
+        ).toHaveLength(1)
     })
 })
