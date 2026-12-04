@@ -242,7 +242,7 @@ export function TripWorkspacePage() {
             {/* Itinerary and Activities */}
             {!tripLoading && !tripError && trip && (
                 <TripItinerarySection
-					key={trip.id}
+					key={`itinerary-${trip.id}`}
                     tripId={trip.id}
                     days={days}
                     refreshVersion={activityRefreshVersion}
