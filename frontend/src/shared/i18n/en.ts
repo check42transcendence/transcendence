@@ -177,6 +177,7 @@ export const en = {
         'Unable to load the latest version. Please try again.',
     'activities.edit.latestLoaded': 'Latest version loaded.',
     'activities.edit.useLatest': 'Discard my changes and use latest version',
+	'activities.edit.removed': 'This activity was deleted by someone else. Your changes cannot be saved.',
 
     // Proposal decisions, list, creation, and detail.
     'proposals.decisions.title': 'Decisions',

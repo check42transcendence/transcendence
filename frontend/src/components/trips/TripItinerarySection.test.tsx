@@ -20,6 +20,11 @@ import { TripItinerarySection } from './TripItinerarySection'
 const tripId = 'test-trip-id'
 const activitiesPath = `/api/trips/${tripId}/activities`
 
+vi.mock('../../realtime/socket', async () =>
+    (await import('../../test-utils/fake_realtime_socket'))
+        .createFakeRealtimeSocketModule(),
+)
+
 // Fixed days supplied by the Workspace page.
 const days: ItineraryDay[] = [
     { id: 'day-1', tripId, dayNumber: 1, date: '2026-11-05' },
