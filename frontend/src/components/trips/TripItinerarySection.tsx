@@ -131,9 +131,40 @@ export function TripItinerarySection({
         fetchSnapshot: () => getActivities(tripId),
 
         applySnapshot: (snapshot) => {
-            commit(applyActivitySnapshot(stateRef.current, snapshot.activities))
-            setLoadedOnce(true)
-        },
+            const next = applyActivitySnapshot(
+        		stateRef.current,
+        		snapshot.activities,
+			)
+
+			commit(next)
+			setLoadedOnce(true)
+
+			// Check whether someone else changed the Activity
+			// while the user was editing.
+			const editing = editTargetRef.current
+
+			if (!editing) return
+
+			const latest = next.activities.find(
+				(activity) => activity.id === editing.id,
+			)
+
+			if (!latest) {
+				reactToOutcome({
+					kind: 'removed',
+					activityId: editing.id,
+				})
+				return
+			}
+
+			if (latest.version > editing.version) {
+				reactToOutcome({
+					kind: 'upserted',
+					activity: latest,
+					previous: editing,
+				})
+			}
+		},
 
         applyEvent: (eventName, envelope) => {
             const { state, outcome } = applyActivityEvent(

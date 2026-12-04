@@ -37,7 +37,16 @@ function isActivity(value: unknown): value is Activity {
         typeof value.itineraryDayId === 'string' &&
         typeof value.title === 'string' &&
         typeof value.startTime === 'string' &&
-        Number.isInteger(value.version)
+		typeof value.version === 'number' &&
+        Number.isInteger(value.version) &&
+		value.version >= 1 &&
+        isRecord(value.createdBy) &&
+        typeof value.createdBy.id === 'string' &&
+        typeof value.createdBy.username === 'string' &&
+
+        isRecord(value.updatedBy) &&
+        typeof value.updatedBy.id === 'string' &&
+        typeof value.updatedBy.username === 'string'
     )
 }
 
@@ -95,7 +104,15 @@ export function applyActivitySnapshot(
     state: ActivityListState,
     activities: Activity[],
 ): ActivityListState {
-    return { ...state, activities }
+    // A deleted Activity ID must never reappear.
+    const visibleActivities = activities.filter(
+        (activity) => !state.deletedIds.has(activity.id),
+    )
+
+    return {
+        ...state,
+        activities: visibleActivities,
+    }
 }
 
 // Route one realtime event (or the result of this user's own write).
