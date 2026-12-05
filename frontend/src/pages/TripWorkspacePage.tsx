@@ -242,9 +242,11 @@ export function TripWorkspacePage() {
             {/* Itinerary and Activities */}
             {!tripLoading && !tripError && trip && (
                 <TripItinerarySection
+					key={`itinerary-${trip.id}`}
                     tripId={trip.id}
                     days={days}
                     refreshVersion={activityRefreshVersion}
+					onAccessLost={() => setTripError(t('trips.workspace.unavailable'))}
                 />
             )}
 
