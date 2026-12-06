@@ -236,6 +236,37 @@ describe('Activity realtime delivery (#100)', () => {
     expect(events.map((e) => e.name)).toEqual(['activity:created', 'activity:updated']);
     expect(activityOf(events[1]).version).toBe(2);
   });
+ 
+  it('stops delivering Activity events to a member after Leave', async () => {
+    const s = await createScenario();
+    const ownerEvents = record(s.ownerSocket);
+    const memberEvents = record(s.memberSocket);
+
+    // Control: while still a member, the event arrives.
+    await request(app.getHttpServer())
+      .post(collection(s.trip.id)).set('Cookie', s.ownerCookie)
+      .send(validInput(s.day.id)).expect(201);
+    await vi.waitFor(() => expect(memberEvents).toHaveLength(1));
+
+    // The member leaves through the real HTTP API.
+    await request(app.getHttpServer())
+      .post(`/api/trips/${s.trip.id}/leave`)
+      .set('Cookie', cookieFor(s.member.id))
+      .expect(204);
+
+    // The next committed change reaches the owner but not the departed member,
+    // even though the member's socket is still connected.
+    await request(app.getHttpServer())
+      .post(collection(s.trip.id)).set('Cookie', s.ownerCookie)
+      .send({ ...validInput(s.day.id), title: 'After Leave' }).expect(201);
+
+    await vi.waitFor(() => expect(ownerEvents).toHaveLength(2));
+    expect(s.memberSocket.connected).toBe(true);
+    expect(memberEvents).toHaveLength(1);
+
+    // A departed member cannot subscribe again.
+    expect(await subscribe(s.memberSocket, s.trip.id)).toEqual({ ok: false });
+  });
 
   it('does not deliver Activity events to a non-member socket', async () => {
     const s = await createScenario();
