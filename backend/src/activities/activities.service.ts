@@ -24,6 +24,7 @@ import {
 } from './activities.mapper.js';
 import { CreateActivityDto } from './dto/create-activity.dto.js';
 import { UpdateActivityDto } from './dto/update-activity.dto.js';
+import { deleteAdoptedActivityAndReopen } from '../proposals/proposal-reopening.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -295,11 +296,9 @@ export class ActivitiesService {
           throw activityNotFound();
         }
 
-		if (Object.values(changes).every(
-			(value) => value === undefined,
-		)) {
-			throw validationError();
-		}
+        if (Object.values(changes).every((value) => value === undefined)) {
+          throw validationError();
+        }
 
         // 3. Validate the input against the Trip and the merged time range.
         if (changes.itineraryDayId !== undefined) {
@@ -403,39 +402,21 @@ export class ActivitiesService {
         return { deletedActivityId: activityId, reopenedProposalId: null };
       }
 
-      // Proposal-sourced Activity: delete + ACCEPTED -> PENDING in this one
-      // transaction (contract 04 section 19).
-      // TODO(#47): the reopen rule belongs to Issue #47. When its shared
-      // method exists, replace the body below with a call that receives `tx`,
-      // so the logic is not duplicated. Lock order stays Trip -> Proposal.
-      await tx.$queryRaw`
-        SELECT "id"
-        FROM "proposal"
-        WHERE "id" = ${activity.proposalId}::uuid
-          AND "trip_id" = ${tripId}::uuid
-        FOR UPDATE
-      `;
-
-      const deleted = await tx.activity.deleteMany({
-        where: { id: activityId, tripId },
-      });
-
-      if (deleted.count !== 1) {
-        throw activityNotFound();
-      }
-
-      const reopened = await tx.proposal.updateMany({
-        where: { id: activity.proposalId, tripId, status: 'ACCEPTED' },
-        data: { status: 'PENDING' },
-      });
+      // Reopen the linked Proposal within the existing transaction.
+      const reopenedProposalId = await deleteAdoptedActivityAndReopen(
+        tx,
+        tripId,
+        activityId,
+        activity.proposalId,
+      );
 
       return {
         deletedActivityId: activityId,
-        reopenedProposalId: reopened.count === 1 ? activity.proposalId : null,
+        reopenedProposalId,
       };
     });
 
-    // Committed. (proposal:reopened is emitted by the #47 work, not here.)
+    // Committed. Proposal-specific realtime broadcasting belongs to #50.
     await this.emitAfterCommit(tripId, 'activity:deleted', {
       activityId: result.deletedActivityId,
       reopenedProposalId: result.reopenedProposalId,

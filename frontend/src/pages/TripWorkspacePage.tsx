@@ -61,6 +61,7 @@ export function TripWorkspacePage() {
     const [deleteError, setDeleteError] = useState('')
     // Refresh the itinerary after a successful Proposal adoption.
     const [activityRefreshVersion, setActivityRefreshVersion] = useState(0)
+    const [proposalRefreshVersion, setProposalRefreshVersion] = useState(0)
     // Load trip details and fixed days when the route's trip ID changes.
     useEffect(() => {
         let active = true
@@ -242,11 +243,16 @@ export function TripWorkspacePage() {
             {/* Itinerary and Activities */}
             {!tripLoading && !tripError && trip && (
                 <TripItinerarySection
-					key={`itinerary-${trip.id}`}
+                    key={`itinerary-${trip.id}`}
                     tripId={trip.id}
                     days={days}
                     refreshVersion={activityRefreshVersion}
-					onAccessLost={() => setTripError(t('trips.workspace.unavailable'))}
+                    onAccessLost={() =>
+                        setTripError(t('trips.workspace.unavailable'))
+                    }
+                    onProposalReopened={() =>
+                        setProposalRefreshVersion((version) => version + 1)
+                    }
                 />
             )}
 
@@ -256,6 +262,7 @@ export function TripWorkspacePage() {
                     key={trip.id}
                     tripId={trip.id}
                     adoptionEnabled
+                    refreshVersion={proposalRefreshVersion}
                     onAdopted={() =>
                         setActivityRefreshVersion((version) => version + 1)
                     }
