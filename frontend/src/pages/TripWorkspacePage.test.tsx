@@ -430,6 +430,19 @@ it('adopts a Proposal and refreshes the itinerary', async () => {
                 return jsonResponse({ activities: savedActivities })
             }
 
+            if (
+                url === `${tripPath}/activities/${activity.id}` &&
+                method === 'DELETE'
+            ) {
+                savedActivities = []
+                currentProposal = pending
+
+                return jsonResponse({
+                    deletedActivityId: activity.id,
+                    reopenedProposalId: pending.id,
+                })
+            }
+
             return baselineFetch(url, options)
         },
     )
@@ -515,4 +528,55 @@ it('adopts a Proposal and refreshes the itinerary', async () => {
         location: null,
         description: null,
     })
+
+    // Delete the adopted Activity through the Workspace.
+    fireEvent.click(
+        within(dayItem).getByRole('button', {
+            name: 'Delete activity',
+        }),
+    )
+
+    const deleteDialog = screen.getByRole('dialog', {
+        name: 'Delete this activity?',
+    })
+
+    fireEvent.click(
+        within(deleteDialog).getByRole('button', {
+            name: 'Delete activity',
+        }),
+    )
+
+    // Activity disappears from the itinerary.
+    await waitFor(() => {
+        expect(
+            within(dayItem).queryByRole('heading', {
+                name: pending.title,
+                level: 4,
+            }),
+        ).toBeNull()
+    })
+
+    // The Proposal is reloaded and becomes PENDING.
+    await waitFor(() => {
+        expect(screen.getByText('Pending')).not.toBeNull()
+        expect(screen.queryByText('Accepted')).toBeNull()
+    })
+
+    // The stale Adoption success message disappears.
+    expect(screen.queryByText('Adopted activity: Visit Louvre')).toBeNull()
+
+    // Verify the Proposal endpoint was called again.
+    const proposalGets = fakeFetch.mock.calls.filter(
+        ([url, options]) => url === `${tripPath}/proposals` && !options?.method,
+    )
+
+    expect(proposalGets).toHaveLength(2)
+
+    expect(fakeFetch).toHaveBeenCalledWith(
+        `${tripPath}/activities/${activity.id}`,
+        {
+            method: 'DELETE',
+            credentials: 'same-origin',
+        },
+    )
 })

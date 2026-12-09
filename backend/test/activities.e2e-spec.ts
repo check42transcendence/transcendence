@@ -5,7 +5,16 @@ import { Test } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { assertTestDatabaseUrl } from '../scripts/test-database-url.mjs';
 import { AppModule } from '../src/app.module.js';
@@ -83,6 +92,38 @@ describe('Activity HTTP integration (#95 / #96)', () => {
       .expect(201);
 
     return response.body.activity as { id: string; version: number };
+  }
+
+  // Create and adopt a Proposal with two AGREE votes.
+  async function createAdoptedActivity() {
+    const path = `/api/trips/${tripId}/proposals`;
+
+    const created = await request(app.getHttpServer())
+      .post(path)
+      .set('Cookie', ownerCookie)
+      .send({ title: 'Reopen test proposal' })
+      .expect(201);
+
+    const proposalId: string = created.body.proposal.id;
+
+    for (const cookie of [ownerCookie, memberCookie]) {
+      await request(app.getHttpServer())
+        .put(`${path}/${proposalId}/vote`)
+        .set('Cookie', cookie)
+        .send({ decision: 'AGREE' })
+        .expect(200);
+    }
+
+    const adopted = await request(app.getHttpServer())
+      .post(`${path}/${proposalId}/adopt`)
+      .set('Cookie', ownerCookie)
+      .send(validInput())
+      .expect(201);
+
+    return {
+      proposalId,
+      activityId: adopted.body.activity.id as string,
+    };
   }
 
   beforeAll(async () => {
@@ -224,9 +265,11 @@ describe('Activity HTTP integration (#95 / #96)', () => {
     const ownPath = detailPath(created.id);
 
     for (const method of ['get', 'patch', 'delete'] as const) {
-      let call = request(app.getHttpServer())[method](ownPath)
+      let call = request(app.getHttpServer())
+        [method](ownPath)
         .set('Cookie', outsiderCookie);
-      if (method === 'patch') call = call.send({ expectedVersion: 1, title: 'No access' });
+      if (method === 'patch')
+        call = call.send({ expectedVersion: 1, title: 'No access' });
       const response = await call.expect(404);
       expect(response.body.error.code).toBe('TRIP_NOT_FOUND');
     }
@@ -318,7 +361,12 @@ describe('Activity HTTP integration (#95 / #96)', () => {
     const updated = await request(app.getHttpServer())
       .patch(detailPath(created.id))
       .set('Cookie', memberCookie)
-      .send({ expectedVersion: 1, endTime: null, location: null, description: null })
+      .send({
+        expectedVersion: 1,
+        endTime: null,
+        location: null,
+        description: null,
+      })
       .expect(200);
 
     expect(updated.body.activity).toMatchObject({
@@ -348,7 +396,9 @@ describe('Activity HTTP integration (#95 / #96)', () => {
       .send({ expectedVersion: 1, title: 'Updated by member' })
       .expect(200);
 
-    const before = await prisma.activity.findUniqueOrThrow({ where: { id: created.id } });
+    const before = await prisma.activity.findUniqueOrThrow({
+      where: { id: created.id },
+    });
     vi.clearAllMocks();
 
     const stale = await request(app.getHttpServer())
@@ -358,7 +408,9 @@ describe('Activity HTTP integration (#95 / #96)', () => {
       .expect(409);
     expect(stale.body.error.code).toBe('ACTIVITY_VERSION_CONFLICT');
 
-    const after = await prisma.activity.findUniqueOrThrow({ where: { id: created.id } });
+    const after = await prisma.activity.findUniqueOrThrow({
+      where: { id: created.id },
+    });
     expect(after.title).toBe(before.title);
     expect(after.version).toBe(2);
     expect(after.updatedBy).toBe(memberId);
@@ -386,12 +438,12 @@ describe('Activity HTTP integration (#95 / #96)', () => {
     const losing = a.status === 409 ? a : b;
     expect(losing.body.error.code).toBe('ACTIVITY_VERSION_CONFLICT');
 
-    const saved = await prisma.activity.findUniqueOrThrow({ where: { id: created.id } });
+    const saved = await prisma.activity.findUniqueOrThrow({
+      where: { id: created.id },
+    });
     expect(saved.version).toBe(2);
     expect(saved.title).toBe(winning.body.activity.title);
-    expect(saved.updatedBy).toBe(
-      winning.body.activity.updatedBy.id,
-    );
+    expect(saved.updatedBy).toBe(winning.body.activity.updatedBy.id);
     expect(realtimeMock.emitActivityToTrip).toHaveBeenCalledTimes(1);
     expect(realtimeMock.emitActivityToTrip).toHaveBeenCalledWith(
       tripId,
@@ -414,11 +466,195 @@ describe('Activity HTTP integration (#95 / #96)', () => {
       deletedActivityId: created.id,
       reopenedProposalId: null,
     });
-    expect(await prisma.activity.findUnique({ where: { id: created.id } })).toBeNull();
+    expect(
+      await prisma.activity.findUnique({ where: { id: created.id } }),
+    ).toBeNull();
     expect(realtimeMock.emitActivityToTrip).toHaveBeenCalledWith(
       tripId,
       'activity:deleted',
       { activityId: created.id, reopenedProposalId: null },
     );
+  });
+
+  it('reopens the Proposal and preserves its votes', async () => {
+    const { proposalId, activityId } = await createAdoptedActivity();
+
+    const before = await prisma.proposalVote.findMany({
+      where: { proposalId },
+      orderBy: { userId: 'asc' },
+    });
+
+    vi.clearAllMocks();
+
+    const response = await request(app.getHttpServer())
+      .delete(detailPath(activityId))
+      .set('Cookie', memberCookie)
+      .expect(200);
+
+    expect(response.body).toEqual({
+      deletedActivityId: activityId,
+      reopenedProposalId: proposalId,
+    });
+
+    expect(
+      await prisma.activity.findUnique({ where: { id: activityId } }),
+    ).toBeNull();
+
+    const proposal = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposalId },
+    });
+    expect(proposal.status).toBe('PENDING');
+
+    const after = await prisma.proposalVote.findMany({
+      where: { proposalId },
+      orderBy: { userId: 'asc' },
+    });
+    expect(after).toEqual(before);
+
+    expect(realtimeMock.emitActivityToTrip).toHaveBeenCalledWith(
+      tripId,
+      'activity:deleted',
+      { activityId, reopenedProposalId: proposalId },
+    );
+
+    const detail = await request(app.getHttpServer())
+      .get(`/api/trips/${tripId}/proposals/${proposalId}`)
+      .set('Cookie', ownerCookie)
+      .expect(200);
+
+    expect(detail.body.proposal.status).toBe('PENDING');
+    expect(detail.body.proposal.voteSummary.agreeCount).toBe(2);
+    expect(detail.body.proposal.voteSummary.canAdopt).toBe(true);
+
+    const adoptedAgain = await request(app.getHttpServer())
+      .post(`/api/trips/${tripId}/proposals/${proposalId}/adopt`)
+      .set('Cookie', ownerCookie)
+      .send(validInput())
+      .expect(201);
+
+    expect(adoptedAgain.body.activity.id).not.toBe(activityId);
+    expect(adoptedAgain.body.activity.proposalId).toBe(proposalId);
+    expect(adoptedAgain.body.proposal.status).toBe('ACCEPTED');
+
+    expect(await prisma.activity.count({ where: { proposalId } })).toBe(1);
+  });
+
+  it('rolls back deletion when reopening fails', async () => {
+    const { proposalId, activityId } = await createAdoptedActivity();
+
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION test_block_proposal_reopen()
+      RETURNS trigger AS $$
+      BEGIN
+        IF NEW.id = '${proposalId}'::uuid
+           AND NEW.status = 'PENDING' THEN
+          RAISE EXCEPTION 'Simulated reopen failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql
+    `);
+
+    try {
+      await prisma.$executeRawUnsafe(`
+        CREATE TRIGGER test_block_proposal_reopen_trigger
+        BEFORE UPDATE OF status ON "proposal"
+        FOR EACH ROW
+        EXECUTE FUNCTION test_block_proposal_reopen()
+      `);
+
+      vi.clearAllMocks();
+
+      await request(app.getHttpServer())
+        .delete(detailPath(activityId))
+        .set('Cookie', ownerCookie)
+        .expect(500);
+
+      expect(
+        await prisma.activity.findUnique({ where: { id: activityId } }),
+      ).not.toBeNull();
+
+      const proposal = await prisma.proposal.findUniqueOrThrow({
+        where: { id: proposalId },
+      });
+
+      expect(proposal.status).toBe('ACCEPTED');
+      expect(await prisma.proposalVote.count({ where: { proposalId } })).toBe(
+        2,
+      );
+
+      expect(realtimeMock.emitActivityToTrip).not.toHaveBeenCalled();
+    } finally {
+      await prisma.$executeRawUnsafe(`
+        DROP TRIGGER IF EXISTS test_block_proposal_reopen_trigger
+        ON "proposal"
+      `);
+
+      await prisma.$executeRawUnsafe(`
+        DROP FUNCTION IF EXISTS test_block_proposal_reopen()
+      `);
+    }
+  });
+
+  it('allows only one concurrent deletion', async () => {
+    const { proposalId, activityId } = await createAdoptedActivity();
+
+    vi.clearAllMocks();
+
+    const [first, second] = await Promise.all([
+      request(app.getHttpServer())
+        .delete(detailPath(activityId))
+        .set('Cookie', ownerCookie),
+      request(app.getHttpServer())
+        .delete(detailPath(activityId))
+        .set('Cookie', memberCookie),
+    ]);
+
+    expect([first.status, second.status].sort((a, b) => a - b)).toEqual([
+      200, 404,
+    ]);
+
+    const winner = first.status === 200 ? first : second;
+    const loser = first.status === 404 ? first : second;
+
+    expect(winner.body.reopenedProposalId).toBe(proposalId);
+    expect(loser.body.error.code).toBe('ACTIVITY_NOT_FOUND');
+
+    expect(await prisma.activity.count({ where: { proposalId } })).toBe(0);
+
+    const proposal = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposalId },
+    });
+    expect(proposal.status).toBe('PENDING');
+
+    expect(await prisma.proposalVote.count({ where: { proposalId } })).toBe(2);
+
+    expect(realtimeMock.emitActivityToTrip).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the link when Proposal state is inconsistent', async () => {
+    const { proposalId, activityId } = await createAdoptedActivity();
+
+    await prisma.proposal.update({
+      where: { id: proposalId },
+      data: { status: 'PENDING' },
+    });
+
+    vi.clearAllMocks();
+
+    const response = await request(app.getHttpServer())
+      .delete(detailPath(activityId))
+      .set('Cookie', ownerCookie)
+      .expect(409);
+
+    expect(response.body.error.code).toBe('STATE_CONFLICT');
+
+    expect(
+      await prisma.activity.findUnique({ where: { id: activityId } }),
+    ).not.toBeNull();
+
+    expect(await prisma.proposalVote.count({ where: { proposalId } })).toBe(2);
+
+    expect(realtimeMock.emitActivityToTrip).not.toHaveBeenCalled();
   });
 });

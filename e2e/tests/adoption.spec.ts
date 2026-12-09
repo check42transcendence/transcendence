@@ -450,6 +450,112 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
 
     expect(linkedActivities).toHaveLength(1);
     expect(linkedActivities[0].title).toBe(proposalTitle);
+
+    // Close the Proposal detail dialog before deleting the Activity.
+    await acceptedDetail
+      .locator("header")
+      .getByRole("button", {
+        name: "Close",
+        exact: true,
+      })
+      .click();
+
+    await expect(acceptedDetail).not.toBeVisible();
+
+    // Find the adopted Activity inside Day 1.
+    const activityItem = persistedDay
+      .getByRole("heading", {
+        name: proposalTitle,
+        level: 4,
+        exact: true,
+      })
+      .locator("xpath=ancestor::li[1]");
+
+    await activityItem
+      .getByRole("button", {
+        name: "Delete activity",
+        exact: true,
+      })
+      .click();
+
+    const deleteDialog = ownerPage.getByRole("dialog", {
+      name: "Delete this activity?",
+    });
+
+    await expect(deleteDialog).toBeVisible();
+
+    await deleteDialog
+      .getByRole("button", {
+        name: "Delete activity",
+        exact: true,
+      })
+      .click();
+
+    // The Activity disappears without a page reload.
+    await expect(
+      persistedDay.getByRole("heading", {
+        name: proposalTitle,
+        level: 4,
+        exact: true,
+      }),
+    ).toHaveCount(0);
+
+    // The Proposal list refreshes to PENDING.
+    await expect(
+      proposalSection.getByText("Pending", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await expect(
+      proposalSection.getByText("Accepted", {
+        exact: true,
+      }),
+    ).toHaveCount(0);
+
+    // Verify persisted Proposal status and preserved votes.
+    const reopenedResponse = await ownerPage.request.get(
+      `/api/trips/${tripId}/proposals/${savedProposal?.id}`,
+    );
+
+    expect(reopenedResponse.ok()).toBe(true);
+
+    const reopenedData = await reopenedResponse.json();
+
+    expect(reopenedData.proposal.status).toBe("PENDING");
+    expect(reopenedData.proposal.voteSummary.agreeCount).toBe(2);
+    expect(reopenedData.proposal.voteSummary.canAdopt).toBe(true);
+
+    // Verify the linked Activity was removed from the database.
+    const remainingResponse = await ownerPage.request.get(
+      `/api/trips/${tripId}/activities`,
+    );
+
+    expect(remainingResponse.ok()).toBe(true);
+
+    const remainingData = (await remainingResponse.json()) as {
+      activities: Array<{ proposalId: string | null }>;
+    };
+
+    const remainingLinked = remainingData.activities.filter(
+      (activity) => activity.proposalId === savedProposal?.id,
+    );
+
+    expect(remainingLinked).toHaveLength(0);
+
+    // The reopened Proposal can be adopted again.
+    const reopenedDetail = await openProposal(
+      ownerPage,
+      proposalTitle,
+    );
+
+    await expect(
+      reopenedDetail.getByRole("button", {
+        name: "Adopt proposal",
+        exact: true,
+      }),
+    ).toBeEnabled();
+
   } finally {
     await ownerContext.close();
     await memberContext.close();

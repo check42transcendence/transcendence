@@ -29,6 +29,7 @@ type ProposalSectionProps = {
     tripId: string
     adoptionEnabled?: boolean
     onAdopted?: () => void
+    refreshVersion?: number
 }
 
 // Show Proposal status using the project's shared Badge component.
@@ -46,6 +47,7 @@ export function ProposalSection({
     tripId,
     adoptionEnabled = false,
     onAdopted,
+    refreshVersion = 0,
 }: ProposalSectionProps) {
     const formId = useId()
 
@@ -75,7 +77,10 @@ export function ProposalSection({
     const [adoptionTarget, setAdoptionTarget] = useState<Proposal | null>(null)
 
     // Feedback after a successful Adoption response.
-    const [adoptedActivityTitle, setAdoptedActivityTitle] = useState('')
+    const [adoptedActivity, setAdoptedActivity] = useState<{
+        title: string
+        refreshVersion: number
+    } | null>(null)
 
     // Load Proposals whenever the Trip changes or a refresh is requested.
     useEffect(() => {
@@ -108,7 +113,7 @@ export function ProposalSection({
         return () => {
             active = false
         }
-    }, [tripId, reloadVersion])
+    }, [tripId, reloadVersion, refreshVersion])
 
     // Load detail only when the user opens a Proposal.
     useEffect(() => {
@@ -192,7 +197,10 @@ export function ProposalSection({
             ),
         )
 
-        setAdoptedActivityTitle(result.activity.title)
+        setAdoptedActivity({
+            title: result.activity.title,
+            refreshVersion,
+        })
         setAdoptionTarget(null)
         onAdopted?.()
     }
@@ -373,11 +381,14 @@ export function ProposalSection({
                     {t('proposals.create.action')}
                 </Button>
             </div>
-            {adoptionEnabled && adoptedActivityTitle && (
-                <p role="status">
-                    {t('proposals.adopt.success')} {adoptedActivityTitle}
-                </p>
-            )}
+
+            {adoptionEnabled &&
+                adoptedActivity?.refreshVersion === refreshVersion && (
+                    <p role="status">
+                        {t('proposals.adopt.success')} {adoptedActivity.title}
+                    </p>
+                )}
+
             {listLoading && <p role="status">{t('proposals.list.loading')}</p>}
 
             {!listLoading && listError && (

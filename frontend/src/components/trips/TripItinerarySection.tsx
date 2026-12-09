@@ -1,5 +1,9 @@
 import { useEffect, useState, useId, useRef } from 'react'
-import type { Activity, ActivityListResponse, ItineraryDay } from '@tripcollab/shared'
+import type {
+    Activity,
+    ActivityListResponse,
+    ItineraryDay,
+} from '@tripcollab/shared'
 import { useTripSync } from '../../realtime'
 import type { TripSync, TripSyncSource } from '../../realtime'
 import {
@@ -27,13 +31,12 @@ import { EmptyState } from '../ui/EmptyState'
 import { Select } from '../ui/Select'
 import { t } from '../../shared/i18n/translation'
 
-
 type TripItinerarySectionProps = {
     tripId: string
     days: ItineraryDay[]
     refreshVersion?: number
     onAccessLost?: () => void
-    // Injectable for tests; defaults to the app-wide coordinator.
+    onProposalReopened?: (proposalId: string) => void
     sync?: TripSync
 }
 
@@ -42,15 +45,16 @@ export function TripItinerarySection({
     tripId,
     days,
     refreshVersion = 0,
-	onAccessLost,
-	sync,
+    onAccessLost,
+    onProposalReopened,
+    sync,
 }: TripItinerarySectionProps) {
     const createFormId = useId()
     const editFormId = useId()
 
-	const stateRef = useRef<ActivityListState>(EMPTY_ACTIVITY_STATE)
-	const [activities, setActivities] = useState<Activity[]>([])
-	const [loadedOnce, setLoadedOnce] = useState(false)
+    const stateRef = useRef<ActivityListState>(EMPTY_ACTIVITY_STATE)
+    const [activities, setActivities] = useState<Activity[]>([])
+    const [loadedOnce, setLoadedOnce] = useState(false)
 
     // Keep the create form separate from saved activities.
     const [createDay, setCreateDay] = useState<ItineraryDay | null>(null)
@@ -132,39 +136,39 @@ export function TripItinerarySection({
 
         applySnapshot: (snapshot) => {
             const next = applyActivitySnapshot(
-        		stateRef.current,
-        		snapshot.activities,
-			)
+                stateRef.current,
+                snapshot.activities,
+            )
 
-			commit(next)
-			setLoadedOnce(true)
+            commit(next)
+            setLoadedOnce(true)
 
-			// Check whether someone else changed the Activity
-			// while the user was editing.
-			const editing = editTargetRef.current
+            // Check whether someone else changed the Activity
+            // while the user was editing.
+            const editing = editTargetRef.current
 
-			if (!editing) return
+            if (!editing) return
 
-			const latest = next.activities.find(
-				(activity) => activity.id === editing.id,
-			)
+            const latest = next.activities.find(
+                (activity) => activity.id === editing.id,
+            )
 
-			if (!latest) {
-				reactToOutcome({
-					kind: 'removed',
-					activityId: editing.id,
-				})
-				return
-			}
+            if (!latest) {
+                reactToOutcome({
+                    kind: 'removed',
+                    activityId: editing.id,
+                })
+                return
+            }
 
-			if (latest.version > editing.version) {
-				reactToOutcome({
-					kind: 'upserted',
-					activity: latest,
-					previous: editing,
-				})
-			}
-		},
+            if (latest.version > editing.version) {
+                reactToOutcome({
+                    kind: 'upserted',
+                    activity: latest,
+                    previous: editing,
+                })
+            }
+        },
 
         applyEvent: (eventName, envelope) => {
             const { state, outcome } = applyActivityEvent(
@@ -248,7 +252,7 @@ export function TripItinerarySection({
                 description: createDescription.trim() || null,
             })
 
-             submit(
+            submit(
                 'activity:created',
                 localEnvelope(tripId, { activity: createResult.activity }),
             )
@@ -287,8 +291,12 @@ export function TripItinerarySection({
                     reopenedProposalId: deleteResult.reopenedProposalId,
                 }),
             )
-            // Proposal UI integration will handle reopenedProposalId refreshes.
+
             setDeleteTarget(null)
+
+            if (deleteResult.reopenedProposalId) {
+                onProposalReopened?.(deleteResult.reopenedProposalId)
+            }
         } catch (error) {
             reportError(error)
             setDeleteError(t('activities.delete.error'))
@@ -308,7 +316,7 @@ export function TripItinerarySection({
     // Start editing with the selected activity's saved values.
     function openEditDialog(activity: Activity): void {
         setEditConflict(false)
-		setEditRemoved(false)
+        setEditRemoved(false)
         setLatestActivity(null)
         setLatestError('')
         setEditValidationError('')
@@ -330,7 +338,7 @@ export function TripItinerarySection({
             editLoading ||
             latestLoading ||
             editConflict ||
-			editRemoved
+            editRemoved
         ) {
             return
         }
@@ -363,7 +371,7 @@ export function TripItinerarySection({
                 description: editDescription.trim() || null,
             })
 
-           changeEditTarget(null)
+            changeEditTarget(null)
             submit(
                 'activity:updated',
                 localEnvelope(tripId, { activity: editResult.activity }),
@@ -396,7 +404,7 @@ export function TripItinerarySection({
             const latestResult = await getActivity(tripId, editTarget.id)
             setLatestActivity(latestResult.activity)
         } catch (error) {
-			reportError(error)
+            reportError(error)
             setLatestError(t('activities.edit.latestError'))
         } finally {
             setLatestLoading(false)
@@ -734,7 +742,9 @@ export function TripItinerarySection({
                             type="submit"
                             form={editFormId}
                             isLoading={editLoading}
-                            disabled={editConflict || editRemoved || latestLoading}
+                            disabled={
+                                editConflict || editRemoved || latestLoading
+                            }
                         >
                             {t('activities.actions.save')}
                         </Button>
