@@ -12,7 +12,8 @@ import {
 } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { PendingInvitation, TripSummary } from '@tripcollab/shared'
-import { PendingInvitationsSection } from './PendingInvitationsSection'
+import { InvitationDropdown } from '../layout/InvitationDropdown'
+import { AuthContext } from '../../contexts/AuthContext'
 import { HomePage } from '../../pages/HomePage'
 
 // Two invitations let tests check that actions stay local to one card.
@@ -82,10 +83,10 @@ function mockInvitationRequests({
         if (url === listPath && !options?.method) {
             return listStatus === 200
                 ? jsonResponse({
-                      invitations: getInvitations
-                          ? getInvitations()
-                          : serverInvitations,
-                  })
+                    invitations: getInvitations
+                        ? getInvitations()
+                        : serverInvitations,
+                })
                 : errorResponse('INTERNAL_ERROR', listStatus)
         }
         if (url === '/api/trips' && !options?.method)
@@ -124,20 +125,41 @@ function mockInvitationRequests({
 
 // Render the section alone when Home behavior is not under test.
 function renderInvitations() {
-    return render(<PendingInvitationsSection onAccepted={vi.fn()} />)
+    const result = render(<InvitationDropdown />)
+
+    fireEvent.click(
+        screen.getByRole('button', {
+            name: /Pending invitations/i,
+        }),
+    )
+
+    return result
 }
 
 // Render the real Home so acceptance must trigger its actual Trip reload.
 function renderHome() {
-    return render(
+    const result = render(
         <MemoryRouter initialEntries={['/home']}>
-            <HomePage
-                username="invitee"
-                onLogout={vi.fn().mockResolvedValue(undefined)}
-                logoutError=""
-            />
+            <AuthContext.Provider
+                value={{
+                    username: 'test-user',
+                    onLogout: vi.fn(),
+                    logoutLoading: false,
+                    logoutError: '',
+                }}
+            >
+                <HomePage />
+            </AuthContext.Provider>
         </MemoryRouter>,
     )
+
+    fireEvent.click(
+        screen.getByRole('button', {
+            name: /Pending invitations/i,
+        }),
+    )
+
+    return result
 }
 
 // Scope assertions to invitations, away from My Trips with matching titles.

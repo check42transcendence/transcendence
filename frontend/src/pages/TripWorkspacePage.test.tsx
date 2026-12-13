@@ -180,11 +180,7 @@ function renderWorkspace() {
                 <Route
                     path="/home"
                     element={
-                        <HomePage
-                            username="test-user"
-                            onLogout={vi.fn().mockResolvedValue(undefined)}
-                            logoutError=""
-                        />
+                        <HomePage />
                     }
                 />
             </Routes>
