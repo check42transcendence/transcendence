@@ -1,6 +1,6 @@
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
-export type ButtonSize = 'default' | 'icon'
+export type ButtonSize = 'default' | 'icon' | 'compact'
 
 // Position the loading indicator without affecting button dimensions.
 const layoutStyles = 'relative inline-flex items-center justify-center'
@@ -10,6 +10,7 @@ const controlStyles = 'rounded-control border'
 const sizeStyles = {
     default: 'h-control px-5',
     icon: 'size-control',
+    compact: 'h-control px-1 sm:px-2',
 }
 
 // Shared font family, size, and weight.
@@ -68,9 +69,7 @@ export function buttonStyles({
     size = 'default',
     disabled = false,
 }: ButtonStyleOptions = {}) {
-    const appearanceStyles = disabled
-        ? disabledStyles
-        : variantStyles[variant]
+    const appearanceStyles = disabled ? disabledStyles : variantStyles[variant]
 
     return `${baseStyles} ${sizeStyles[size]} ${appearanceStyles}`
 }

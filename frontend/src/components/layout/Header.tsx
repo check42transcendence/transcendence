@@ -1,10 +1,10 @@
-import { Compass, LogOut } from 'lucide-react'
+import { Compass } from 'lucide-react'
 import { Link } from 'react-router'
 import { t } from '../../shared/i18n/translation'
 import { useContext } from 'react'
 import { AuthContext } from '../../contexts/AuthContext'
-import { Button } from '../ui/Button'
 import { InvitationDropdown } from './InvitationDropdown'
+import { UserDropdown } from './UserDropdown'
 
 export function Header() {
     const auth = useContext(AuthContext)
@@ -24,35 +24,17 @@ export function Header() {
                     </span>
                 </Link>
 
-                <div className="flex items-center gap-6">
+                <div className="relative flex items-center gap-2 sm:gap-4">
                     <InvitationDropdown />
-                    <div className="flex items-center gap-2">
-                        <div className="grid size-9 place-items-center rounded-full bg-selected text-brand font-semibold">
-                            {auth.username.charAt(0).toUpperCase()}
-                        </div>
-                        <span className="text-body font-medium">
-                            {auth.username}
-                        </span>
-                    </div>
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={
-                            auth.logoutLoading
-                                ? t('auth.logout.pending')
-                                : t('auth.logout.action')
-                        }
-                        isLoading={auth.logoutLoading}
-                        onClick={auth.onLogout}
-                    >
-                        <LogOut size={20} />
-                    </Button>
+                    <UserDropdown />
                 </div>
             </div>
 
             {auth.logoutError && (
-                <p role="alert" className="text-danger text-small text-center pb-3">
+                <p
+                    role="alert"
+                    className="text-danger text-small text-center pb-3"
+                >
                     {auth.logoutError}
                 </p>
             )}

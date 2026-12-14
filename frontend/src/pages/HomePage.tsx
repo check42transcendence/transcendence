@@ -5,7 +5,7 @@ import { getTrips } from '../api/trips'
 import type { TripSummary } from '@tripcollab/shared'
 import { PageContainer } from '../components/layout/PageContainer'
 import { EmptyState } from '../components/ui/EmptyState'
-import { Card } from '../components/ui/Card'
+import { TripCard } from '../components/trips/TripCard'
 import { t } from '../shared/i18n/translation'
 import { TripRefreshContext } from '../contexts/TripRefreshContext'
 import { buttonStyles } from '../components/ui/buttonStyles'
@@ -73,7 +73,9 @@ export function HomePage() {
                         </Link>
                     </div>
 
-                    {tripsLoading && <p role="status">{t('trips.home.loading')}</p>}
+                    {tripsLoading && (
+                        <p role="status">{t('trips.home.loading')}</p>
+                    )}
 
                     {!tripsLoading && tripsError && (
                         <p role="alert">{tripsError}</p>
@@ -91,32 +93,7 @@ export function HomePage() {
                         <ul className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
                             {trips.map((trip) => (
                                 <li key={trip.id}>
-                                    <Card>
-                                        <h3 className="text-card-title font-medium">
-                                            <Link
-                                                to={`/trips/${trip.id}`}
-                                                className="tc-focus text-link underline"
-                                            >
-                                                {trip.title}
-                                            </Link>
-                                        </h3>
-
-                                        <p>{trip.destination}</p>
-
-                                        <p className="text-muted">
-                                            {trip.startDate} - {trip.endDate}
-                                        </p>
-
-                                        <p>
-                                            {trip.currentUserRole === 'OWNER'
-                                                ? t('trips.shared.roles.owner')
-                                                : t('trips.shared.roles.member')}
-                                        </p>
-
-                                        {trip.description && (
-                                            <p>{trip.description}</p>
-                                        )}
-                                    </Card>
+                                    <TripCard trip={trip} />
                                 </li>
                             ))}
                         </ul>
