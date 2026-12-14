@@ -221,6 +221,13 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
     // Member accepts the invitation.
     await memberPage.reload();
 
+    // Open the pending invitations dropdown.
+    await memberPage
+      .getByRole("button", {
+        name: /Pending invitations/i,
+      })
+      .click();
+
     await memberPage
       .getByRole("button", {
         name: "Accept",

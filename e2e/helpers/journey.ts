@@ -89,7 +89,17 @@ export async function inviteAndJoin(
     await expect(inviteDialog).not.toBeVisible()
 
     await memberPage.reload()
-    await memberPage.getByRole('button', { name: 'Accept', exact: true }).click()
+
+    // Open the pending invitations dropdown.
+    await memberPage.getByRole('button', {
+        name: /Pending invitations/i,
+    }).click()
+
+    await memberPage.getByRole('button', {
+        name: 'Accept',
+        exact: true,
+    }).click()
+
     await expect(
         memberPage.getByRole('link', { name: tripTitle, exact: true }),
     ).toBeVisible()
@@ -136,7 +146,7 @@ export async function addActivity(
 // Mark the page so a later full reload can be detected.
 export async function markPage(page: Page): Promise<void> {
     await page.evaluate(() => {
-        ;(window as unknown as { __e2eAlive?: boolean }).__e2eAlive = true
+        ; (window as unknown as { __e2eAlive?: boolean }).__e2eAlive = true
     })
 }
 
