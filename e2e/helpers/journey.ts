@@ -19,8 +19,14 @@ export async function registerAndLogin(
     await page.getByRole('button', { name: 'Create account', exact: true }).click()
 
     await expect(page.getByText('Account created. Please sign in.')).toBeVisible()
+
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page).toHaveURL(/\/login$/)
+
+    // Wait for the login form to replace the registration form.
+    await expect(
+        page.getByRole('heading', { name: 'Welcome back' }),
+    ).toBeVisible()
 
     await page.getByLabel('Email', { exact: true }).fill(`${username}@example.com`)
     await page.getByLabel('Password', { exact: true }).fill(password)
