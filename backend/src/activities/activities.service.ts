@@ -25,6 +25,8 @@ import {
 import { CreateActivityDto } from './dto/create-activity.dto.js';
 import { UpdateActivityDto } from './dto/update-activity.dto.js';
 import { deleteAdoptedActivityAndReopen } from '../proposals/proposal-reopening.js';
+import { readSharedProposal } from '../proposals/proposal.mapper.js';
+import { emitProposalAfterCommit } from '../proposals/proposal-realtime.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -371,7 +373,8 @@ export class ActivitiesService {
     return { activity };
   }
 
-  // Delete an Activity. No expectedVersion (contract: DELETE is outside OCC).
+ 
+  // Delete an Activity and reopen its linked Proposal if necessary.
   async remove(
     userId: string,
     tripId: string,
@@ -389,39 +392,67 @@ export class ActivitiesService {
         throw activityNotFound();
       }
 
-      // Direct Activity: plain delete.
+      // Direct Activity: no Proposal needs to be reopened.
       if (activity.proposalId === null) {
         const deleted = await tx.activity.deleteMany({
           where: { id: activityId, tripId },
         });
 
         if (deleted.count !== 1) {
-          throw activityNotFound(); // deleted by a concurrent request
+          throw activityNotFound();
         }
 
-        return { deletedActivityId: activityId, reopenedProposalId: null };
+        return {
+          deletedActivityId: activityId,
+          reopenedProposalId: null,
+          reopenedProposal: null,
+        };
       }
 
-      // Reopen the linked Proposal within the existing transaction.
-      const reopenedProposalId = await deleteAdoptedActivityAndReopen(
+      const reopenedProposalId =
+        await deleteAdoptedActivityAndReopen(
+          tx,
+          tripId,
+          activityId,
+          activity.proposalId,
+        );
+
+      const reopenedProposal = await readSharedProposal(
         tx,
         tripId,
-        activityId,
-        activity.proposalId,
+        reopenedProposalId,
       );
 
       return {
         deletedActivityId: activityId,
         reopenedProposalId,
+        reopenedProposal,
       };
     });
 
-    // Committed. Proposal-specific realtime broadcasting belongs to #50.
-    await this.emitAfterCommit(tripId, 'activity:deleted', {
-      activityId: result.deletedActivityId,
+    // Keep the existing REST response shape unchanged.
+    const response: DeleteActivityResult = {
+      deletedActivityId: result.deletedActivityId,
       reopenedProposalId: result.reopenedProposalId,
+    };
+
+    // Both events are emitted only after the transaction commits.
+    await this.emitAfterCommit(tripId, 'activity:deleted', {
+      activityId: response.deletedActivityId,
+      reopenedProposalId: response.reopenedProposalId,
     });
 
-    return result;
+    if (result.reopenedProposal) {
+      await emitProposalAfterCommit(
+        this.realtime,
+        tripId,
+        'proposal:reopened',
+        {
+          proposal: result.reopenedProposal,
+        },
+      );
+    }
+
+    return response;
   }
 }

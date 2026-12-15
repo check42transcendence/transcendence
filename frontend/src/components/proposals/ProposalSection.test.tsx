@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+import { createTripSync } from '../../realtime/trip_sync'
+
+import type {
+    TripRealtimeController,
+    TripRealtimeHandlers,
+} from '../../realtime'
+
+import type { RealtimeEventName } from '@tripcollab/shared'
 
 import {
     afterAll,
@@ -16,9 +24,16 @@ import {
     screen,
     waitFor,
     within,
+    act,
 } from '@testing-library/react'
 import type { Proposal, VoteDecision } from '@tripcollab/shared'
 import { ProposalSection } from './ProposalSection'
+
+vi.mock('../../realtime/socket', async () =>
+    (
+        await import('../../test-utils/fake_realtime_socket')
+    ).createFakeRealtimeSocketModule(),
+)
 
 const tripId = 'trip-1'
 const basePath = `/api/trips/${tripId}/proposals`
@@ -819,4 +834,228 @@ describe('ProposalSection', () => {
             expect(screen.queryByText('Visit Louvre')).toBeNull()
         },
     )
+
+    it('synchronizes Proposal events and reconnects using REST', async () => {
+        let handlers: TripRealtimeHandlers | undefined
+        let latest: Proposal[] = []
+
+        const controller: TripRealtimeController = {
+            subscribe: (_tripId, next) => {
+                handlers = next
+
+                return () => {
+                    handlers = undefined
+                }
+            },
+            getStatus: () => 'subscribed',
+            reset: () => {
+                handlers = undefined
+            },
+        }
+
+        const sync = createTripSync(controller)
+
+        const fakeFetch = vi.fn(async (url: string, options?: RequestInit) => {
+            if (url === basePath && !options?.method) {
+                return jsonResponse({ proposals: latest })
+            }
+
+            if (
+                url === `${basePath}/${exampleProposal.id}` &&
+                !options?.method
+            ) {
+                return jsonResponse({ proposal: latest[0] })
+            }
+
+            throw new Error(`Unexpected request: ${url}`)
+        })
+
+        vi.stubGlobal('fetch', fakeFetch)
+
+        function emit(name: RealtimeEventName, data: unknown): void {
+            act(() => {
+                handlers?.onEvent?.(name, {
+                    tripId,
+                    occurredAt: new Date().toISOString(),
+                    data,
+                })
+            })
+        }
+
+        render(<ProposalSection tripId={tripId} adoptionEnabled sync={sync} />)
+
+        await screen.findByText('No proposals yet')
+
+        act(() => {
+            handlers?.onStatusChange?.('subscribed')
+        })
+
+        // Another member creates a Proposal.
+        latest = [exampleProposal]
+
+        const { currentUserDecision, ...shared } = exampleProposal
+
+        expect(currentUserDecision).toBe('AGREE')
+
+        emit('proposal:created', { proposal: shared })
+
+        await screen.findByText(exampleProposal.title)
+
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'View details',
+            }),
+        )
+
+        const dialog = await screen.findByRole('dialog', {
+            name: 'Proposal details',
+        })
+
+        await within(dialog).findByText('Required majority not yet reached.')
+
+        // Another member votes AGREE.
+        const majority: Proposal = {
+            ...exampleProposal,
+            voteSummary: {
+                ...exampleProposal.voteSummary,
+                agreeCount: 2,
+                pendingCount: 0,
+                canAdopt: true,
+            },
+        }
+
+        latest = [majority]
+
+        emit('proposal:vote-updated', {
+            proposalId: majority.id,
+            voteSummary: majority.voteSummary,
+        })
+
+        await within(dialog).findByText('Required majority reached.')
+
+        expect(
+            within(dialog)
+                .getByRole('button', { name: 'Vote agree' })
+                .getAttribute('aria-pressed'),
+        ).toBe('true')
+
+        // A delayed or duplicate event must not restore old statistics.
+        const before = fakeFetch.mock.calls.length
+
+        emit('proposal:vote-updated', {
+            proposalId: majority.id,
+            voteSummary: exampleProposal.voteSummary,
+        })
+
+        emit('proposal:vote-updated', {
+            proposalId: majority.id,
+            voteSummary: exampleProposal.voteSummary,
+        })
+
+        await waitFor(() => {
+            expect(fakeFetch.mock.calls.length).toBeGreaterThan(before)
+        })
+
+        expect(
+            within(dialog).getByText('Required majority reached.'),
+        ).not.toBeNull()
+
+        // Another member adopts the Proposal.
+        const accepted: Proposal = {
+            ...majority,
+            status: 'ACCEPTED',
+            voteSummary: {
+                ...majority.voteSummary,
+                canAdopt: false,
+            },
+        }
+
+        latest = [accepted]
+
+        emit('proposal:adopted', {
+            proposal: {
+                ...shared,
+                status: 'ACCEPTED',
+                voteSummary: accepted.voteSummary,
+            },
+            activity: {
+                id: 'activity-1',
+                tripId,
+                itineraryDayId: 'day-1',
+                proposalId: accepted.id,
+                title: accepted.title,
+                startTime: '10:00',
+                endTime: null,
+                location: null,
+                description: null,
+                version: 1,
+                createdBy: accepted.createdBy,
+                updatedBy: accepted.createdBy,
+                createdAt: accepted.createdAt,
+                updatedAt: accepted.createdAt,
+            },
+        })
+
+        await within(dialog).findByText('Accepted')
+
+        expect(
+            within(dialog)
+                .getByRole('button', { name: 'Adopt proposal' })
+                .hasAttribute('disabled'),
+        ).toBe(true)
+
+        // The adopted Activity is deleted.
+        latest = [majority]
+
+        emit('proposal:reopened', {
+            proposal: {
+                ...shared,
+                voteSummary: majority.voteSummary,
+            },
+        })
+
+        await within(dialog).findByText('Pending')
+
+        expect(
+            within(dialog)
+                .getByRole('button', { name: 'Adopt proposal' })
+                .hasAttribute('disabled'),
+        ).toBe(false)
+
+        // Reconnect after missing a vote change.
+        act(() => {
+            handlers?.onStatusChange?.('idle')
+        })
+
+        latest = [
+            {
+                ...majority,
+                voteSummary: {
+                    ...majority.voteSummary,
+                    agreeCount: 1,
+                    rejectCount: 1,
+                    pendingCount: 0,
+                    canAdopt: false,
+                },
+            },
+        ]
+
+        act(() => {
+            handlers?.onStatusChange?.('subscribed')
+        })
+
+        await within(dialog).findByText('Required majority not yet reached.')
+
+        expect(
+            within(dialog)
+                .getByRole('button', { name: 'Adopt proposal' })
+                .hasAttribute('disabled'),
+        ).toBe(true)
+
+        expect(
+            within(dialog)
+                .getByRole('button', { name: 'Vote agree' })
+                .getAttribute('aria-pressed'),
+        ).toBe('true')
+    })
 })

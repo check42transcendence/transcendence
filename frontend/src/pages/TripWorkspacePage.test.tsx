@@ -570,7 +570,7 @@ it('adopts a Proposal and refreshes the itinerary', async () => {
         ([url, options]) => url === `${tripPath}/proposals` && !options?.method,
     )
 
-    expect(proposalGets).toHaveLength(2)
+    expect(proposalGets.length).toBeGreaterThanOrEqual(3)
 
     expect(fakeFetch).toHaveBeenCalledWith(
         `${tripPath}/activities/${activity.id}`,

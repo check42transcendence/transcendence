@@ -23,6 +23,11 @@ import {
 import type { Proposal } from '@tripcollab/shared'
 import { ProposalSection } from './ProposalSection'
 
+vi.mock('../../realtime/socket', async () =>
+    (await import('../../test-utils/fake_realtime_socket'))
+        .createFakeRealtimeSocketModule(),
+)
+
 const pending: Proposal = {
     id: 'proposal-1',
     tripId: 'trip-1',

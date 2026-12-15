@@ -266,6 +266,9 @@ export function TripWorkspacePage() {
                     onAdopted={() =>
                         setActivityRefreshVersion((version) => version + 1)
                     }
+                    onAccessLost={() =>
+                        setTripError(t('trips.workspace.unavailable'))
+                    }
                 />
             )}
 
