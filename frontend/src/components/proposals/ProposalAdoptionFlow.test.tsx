@@ -11,6 +11,7 @@ import {
 } from 'vitest'
 
 import {
+    act,
     cleanup,
     fireEvent,
     render,
@@ -18,6 +19,12 @@ import {
     waitFor,
     within,
 } from '@testing-library/react'
+
+import { createTripSync } from '../../realtime/trip_sync'
+import type {
+    TripRealtimeController,
+    TripRealtimeHandlers,
+} from '../../realtime/trip_realtime'
 
 import type { Proposal } from '@tripcollab/shared'
 import { ProposalSection } from './ProposalSection'
@@ -100,20 +107,18 @@ function json(data: unknown, status = 200): Response {
     })
 }
 
-function mockRequests() {
-    let current = pending
-
+function mockRequests(state: { current: Proposal } = { current: pending }) {
     const fakeFetch = vi.fn(
         async (url: string, options?: RequestInit): Promise<Response> => {
             if (url === '/api/trips/trip-1/proposals' && !options?.method) {
-                return json({ proposals: [current] })
+                return json({ proposals: [state.current] })
             }
 
             if (
                 url === '/api/trips/trip-1/proposals/proposal-1' &&
                 !options?.method
             ) {
-                return json({ proposal: current })
+                return json({ proposal: state.current })
             }
 
             if (url === '/api/trips/trip-1/days' && !options?.method) {
@@ -133,18 +138,18 @@ function mockRequests() {
                 url === '/api/trips/trip-1/proposals/proposal-1/adopt' &&
                 options?.method === 'POST'
             ) {
-                current = {
-                    ...current,
+                state.current = {
+                    ...state.current,
                     status: 'ACCEPTED',
                     voteSummary: {
-                        ...current.voteSummary,
+                        ...state.current.voteSummary,
                         canAdopt: false,
                     },
                 }
 
                 return json(
                     {
-                        proposal: current,
+                        proposal: state.current,
                         activity: {
                             id: 'activity-1',
                             title: 'Visit Louvre',
@@ -346,4 +351,159 @@ describe('Proposal Adoption feature gate', () => {
             })
         },
     )
+
+    it('preserves the Adoption draft when majority is lost and restored', async () => {
+        let handlers: TripRealtimeHandlers | undefined
+
+        const controller: TripRealtimeController = {
+            subscribe: (_tripId, next) => {
+                handlers = next
+
+                return () => {
+                    handlers = undefined
+                }
+            },
+            getStatus: () => 'subscribed',
+            reset: () => {
+                handlers = undefined
+            },
+        }
+
+        const sync = createTripSync(controller)
+        const state = { current: pending }
+        const fakeFetch = mockRequests(state)
+
+        render(<ProposalSection tripId="trip-1" adoptionEnabled sync={sync} />)
+
+        // Open the Adoption form.
+        const detail = await openProposal()
+
+        fireEvent.click(
+            within(detail).getByRole('button', {
+                name: 'Adopt proposal',
+            }),
+        )
+
+        const dialog = await screen.findByRole('dialog', {
+            name: 'Adopt proposal',
+        })
+
+        await within(dialog).findByRole('option', {
+            name: 'Day 1 · 2027-02-04',
+        })
+
+        const dayInput = within(dialog).getByLabelText('Day')
+        const titleInput = within(dialog).getByLabelText('Activity title')
+        const startInput = within(dialog).getByLabelText('Start time')
+        const endInput = within(dialog).getByLabelText('End time (optional)')
+
+        const adoptButton = within(dialog).getByRole('button', {
+            name: 'Adopt proposal',
+        })
+
+        // Fill a custom draft.
+        fireEvent.change(dayInput, {
+            target: { value: 'day-1' },
+        })
+
+        fireEvent.change(titleInput, {
+            target: { value: 'Visit Louvre in the morning' },
+        })
+
+        fireEvent.change(startInput, {
+            target: { value: '10:00' },
+        })
+
+        fireEvent.change(endInput, {
+            target: { value: '12:00' },
+        })
+
+        await waitFor(() => {
+            expect(adoptButton).toHaveProperty('disabled', false)
+        })
+
+        // Another Member changes their vote to REJECT.
+        state.current = {
+            ...pending,
+            voteSummary: {
+                ...pending.voteSummary,
+                agreeCount: 1,
+                rejectCount: 1,
+                canAdopt: false,
+            },
+        }
+
+        act(() => {
+            handlers?.onEvent?.('proposal:vote-updated', {
+                tripId: 'trip-1',
+                occurredAt: new Date().toISOString(),
+                data: {
+                    proposalId: pending.id,
+                    voteSummary: state.current.voteSummary,
+                },
+            })
+        })
+
+        // The form stays open but Adoption is disabled.
+        await waitFor(() => {
+            expect(adoptButton).toHaveProperty('disabled', true)
+        })
+
+        expect(
+            screen.getByRole('dialog', {
+                name: 'Adopt proposal',
+            }),
+        ).toBe(dialog)
+
+        // The user's draft must remain unchanged.
+        expect(dayInput).toHaveProperty('value', 'day-1')
+        expect(titleInput).toHaveProperty(
+            'value',
+            'Visit Louvre in the morning',
+        )
+        expect(startInput).toHaveProperty('value', '10:00')
+        expect(endInput).toHaveProperty('value', '12:00')
+
+        // No Adoption request can be sent while majority is lost.
+        fireEvent.click(adoptButton)
+
+        expect(
+            fakeFetch.mock.calls.filter(
+                ([, options]) => options?.method === 'POST',
+            ),
+        ).toHaveLength(0)
+
+        // The Member changes their vote back to AGREE.
+        state.current = pending
+
+        act(() => {
+            handlers?.onEvent?.('proposal:vote-updated', {
+                tripId: 'trip-1',
+                occurredAt: new Date().toISOString(),
+                data: {
+                    proposalId: pending.id,
+                    voteSummary: state.current.voteSummary,
+                },
+            })
+        })
+
+        // Adoption becomes available again without losing the draft.
+        await waitFor(() => {
+            expect(adoptButton).toHaveProperty('disabled', false)
+        })
+
+        expect(
+            screen.getByRole('dialog', {
+                name: 'Adopt proposal',
+            }),
+        ).toBe(dialog)
+
+        expect(dayInput).toHaveProperty('value', 'day-1')
+        expect(titleInput).toHaveProperty(
+            'value',
+            'Visit Louvre in the morning',
+        )
+        expect(startInput).toHaveProperty('value', '10:00')
+        expect(endInput).toHaveProperty('value', '12:00')
+    })
 })

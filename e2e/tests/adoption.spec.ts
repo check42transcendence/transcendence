@@ -110,7 +110,7 @@ async function openProposal(page: Page, title: string) {
 test("validates the complete Proposal lifecycle across Trip members", async ({
   browser,
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
 
   const suffix = randomUUID();
   const ownerUsername = `adopt-owner-${suffix}`;
@@ -933,6 +933,21 @@ test("validates the complete Proposal lifecycle across Trip members", async ({
     await expect(
       ownerPage.getByText(`Adopted activity: ${proposalTitle}`),
     ).toBeVisible();
+
+    // Verify the new Activity appears exactly once in the itinerary.
+    await expect(
+      ownerPage
+        .getByRole("heading", {
+          name: "Day 1",
+          exact: true,
+        })
+        .locator("xpath=ancestor::li[1]")
+        .getByRole("heading", {
+          name: proposalTitle,
+          level: 4,
+          exact: true,
+        }),
+    ).toHaveCount(1);
 
     // Verify the final persisted Proposal state.
     const finalProposal = await ownerPage.request.get(proposalUrl);
