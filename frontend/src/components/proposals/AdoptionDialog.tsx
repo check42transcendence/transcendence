@@ -23,6 +23,7 @@ type AdoptionDialogProps = {
     onClose: () => void
     onAdopted: (result: AdoptProposalResult) => void
     onProposalUpdated: (proposal: Proposal) => void
+    onRequestError?: (error: unknown) => void
 }
 
 const LOCAL_TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -89,6 +90,7 @@ export function AdoptionDialog({
     onClose,
     onAdopted,
     onProposalUpdated,
+    onRequestError,
 }: AdoptionDialogProps) {
     const formId = useId()
 
@@ -128,8 +130,9 @@ export function AdoptionDialog({
                 if (active) {
                     setDays(result.days)
                 }
-            } catch {
+            } catch (error) {
                 if (active) {
+                    onRequestError?.(error)
                     setDaysError(t('proposals.adopt.daysError'))
                 }
             } finally {
@@ -144,7 +147,7 @@ export function AdoptionDialog({
         return () => {
             active = false
         }
-    }, [tripId, proposalId, daysRetryCount])
+    }, [tripId, proposalId, daysRetryCount, onRequestError])
 
     function retryDays(): void {
         if (daysLoading || submitting) return
@@ -169,7 +172,8 @@ export function AdoptionDialog({
         try {
             const result = await getProposal(tripId, proposal.id)
             onProposalUpdated(result.proposal)
-        } catch {
+        } catch (error) {
+            onRequestError?.(error)
             setProposalRefreshFailed(true)
         } finally {
             setRefreshingProposal(false)
@@ -219,6 +223,7 @@ export function AdoptionDialog({
 
             onAdopted(result)
         } catch (error) {
+            onRequestError?.(error)
             setRequestError(adoptionError(error))
 
             if (error instanceof ApiError) {

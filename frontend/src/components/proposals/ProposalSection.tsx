@@ -815,6 +815,7 @@ export function ProposalSection({
                     onClose={() => setAdoptionTarget(null)}
                     onAdopted={handleAdopted}
                     onProposalUpdated={handleProposalUpdated}
+                    onRequestError={reportError}
                 />
             )}
         </section>
