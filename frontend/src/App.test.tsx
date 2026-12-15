@@ -1,4 +1,3 @@
-
 // @vitest-environment jsdom
 
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -10,11 +9,18 @@ import { CurrentPath } from './test-utils/CurrentPath'
 import { connectRealtime, disconnectRealtime } from './realtime/socket'
 import { tripRealtime } from './realtime/client'
 
+async function openUserDropdown() {
+    const userButton = await screen.findByRole('button', {
+        name: 'test-user',
+    })
+
+    fireEvent.click(userButton)
+}
+
 // Mock realtime so tests never open a real Socket.IO connection.
 vi.mock('./realtime/socket', async () => {
-    const { createFakeRealtimeSocketModule } = await import(
-        './test-utils/fake_realtime_socket'
-    )
+    const { createFakeRealtimeSocketModule } =
+        await import('./test-utils/fake_realtime_socket')
 
     return createFakeRealtimeSocketModule()
 })
@@ -25,7 +31,6 @@ setupAppTests()
 beforeEach(() => {
     vi.mocked(connectRealtime).mockClear()
     vi.mocked(disconnectRealtime).mockClear()
-
 })
 
 // Route signed-in requests by URL so Home can load invitations independently.
@@ -241,6 +246,8 @@ it('logs out and redirects to login', async () => {
         </MemoryRouter>,
     )
 
+    await openUserDropdown()
+
     const button = await screen.findByRole('button', {
         name: 'Sign out',
     })
@@ -270,6 +277,7 @@ it('shows an error and stays signed in when logout fails', async () => {
         </MemoryRouter>,
     )
 
+    await openUserDropdown()
     const button = await screen.findByRole('button', {
         name: 'Sign out',
     })
@@ -279,7 +287,7 @@ it('shows an error and stays signed in when logout fails', async () => {
     const alert = await screen.findByRole('alert')
 
     expect(alert.textContent).toBe('Unable to sign out.')
-    expect(screen.getByText('test-user')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'test-user' })).not.toBeNull()
 
     expect(screen.getByLabelText('Current path').textContent).toBe('/home')
 
@@ -296,7 +304,7 @@ it('connects realtime after the session is restored', async () => {
         </MemoryRouter>,
     )
 
-    await screen.findByRole('button', { name: 'Sign out' })
+    await screen.findByRole('button', { name: 'test-user' })
 
     await waitFor(() => {
         expect(connectRealtime).toHaveBeenCalledTimes(1)
@@ -328,6 +336,7 @@ it('drops subscriptions and disconnects realtime on logout', async () => {
         </MemoryRouter>,
     )
 
+    await openUserDropdown()
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
     await screen.findByRole('heading', { name: 'Welcome back' })

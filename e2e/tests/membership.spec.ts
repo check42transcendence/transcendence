@@ -171,6 +171,11 @@ test('completes the membership invitation and leave journey', async ({
         // Reload Home to fetch the newly created invitation.
         await memberPage.reload()
 
+        // Open the pending invitations dropdown.
+        await memberPage.getByRole('button', {
+            name: /Pending invitations/i,
+        }).click()
+
         // A pending invitation must not grant Workspace access.
         await expect(
             memberPage.getByRole('heading', {
@@ -205,6 +210,9 @@ test('completes the membership invitation and leave journey', async ({
                 exact: true,
             }),
         ).toHaveCount(0)
+
+        // Close the dropdown before opening the trip.
+        await memberPage.keyboard.press('Escape')
 
         // The Owner can see the new Member after refreshing Workspace.
         await ownerPage.reload()

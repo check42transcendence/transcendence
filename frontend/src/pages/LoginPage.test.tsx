@@ -67,7 +67,7 @@ it('logs in and navigates to home', async () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    await screen.findByRole('heading', { name: 'Signed in' })
+    await screen.findByRole('heading', { name: 'My trips' })
 
     expect(screen.getByText('test-user')).not.toBeNull()
 
@@ -134,7 +134,7 @@ it('shows an error when login credentials are invalid', async () => {
 
     expect(screen.getByLabelText('Current path').textContent).toBe('/login')
 
-    expect(screen.queryByRole('heading', { name: 'Signed in' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'My trips' })).toBeNull()
 
     expect(
         screen
