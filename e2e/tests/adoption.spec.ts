@@ -107,7 +107,9 @@ async function openProposal(page: Page, title: string) {
   return detail;
 }
 
-test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
+test("validates the complete Proposal lifecycle across Trip members", async ({
+  browser,
+}) => {
   test.setTimeout(90000);
 
   const suffix = randomUUID();
@@ -510,7 +512,11 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
       (proposal) => proposal.title === proposalTitle,
     );
 
-    expect(savedProposal?.status).toBe("ACCEPTED");
+    if (!savedProposal) {
+      throw new Error("Missing saved Proposal");
+    }
+
+    expect(savedProposal.status).toBe("ACCEPTED");
 
     const activitiesResponse = await ownerPage.request.get(
       `/api/trips/${tripId}/activities`,
@@ -523,6 +529,7 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
         id: string;
         title: string;
         proposalId: string | null;
+        itineraryDayId: string;
       }>;
     };
 
@@ -679,6 +686,296 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
         exact: true,
       }),
     ).toBeEnabled();
+
+    // Change the Member's existing vote from AGREE to REJECT.
+    await memberReopenedDetail
+      .getByRole("button", { name: "Vote reject" })
+      .click();
+
+    await expect(
+      memberReopenedDetail.getByRole("button", {
+        name: "Vote reject",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    // The Owner loses adoption eligibility without reloading.
+    await expect(
+      reopenedDetail.getByRole("button", {
+        name: "Adopt proposal",
+        exact: true,
+      }),
+    ).toBeDisabled();
+
+    await expect(
+      reopenedDetail
+        .getByText("Agree", { exact: true })
+        .locator("..")
+        .locator("dd"),
+    ).toHaveText("1");
+
+    await expect(
+      reopenedDetail
+        .getByText("Reject", { exact: true })
+        .locator("..")
+        .locator("dd"),
+    ).toHaveText("1");
+
+    // The Owner's personal vote must remain unchanged.
+    await expect(
+      reopenedDetail.getByRole("button", {
+        name: "Vote agree",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    const proposalUrl = `/api/trips/${tripId}/proposals/${savedProposal.id}`;
+
+    const adoptionInput = {
+      itineraryDayId: linkedActivities[0].itineraryDayId,
+      title: proposalTitle,
+      startTime: "10:00",
+      endTime: "12:00",
+    };
+
+    // Bypass the disabled UI to verify backend enforcement.
+    const rejectedAdoption = await ownerPage.request.post(
+      `${proposalUrl}/adopt`,
+      { data: adoptionInput },
+    );
+
+    expect(rejectedAdoption.status()).toBe(409);
+
+    expect(await rejectedAdoption.json()).toMatchObject({
+      error: {
+        code: "PROPOSAL_MAJORITY_LOST",
+      },
+    });
+
+    // A failed Adoption must not change Proposal status.
+    const rejectedState = await ownerPage.request.get(proposalUrl);
+
+    expect(rejectedState.ok()).toBe(true);
+
+    expect(await rejectedState.json()).toMatchObject({
+      proposal: {
+        status: "PENDING",
+        voteSummary: {
+          agreeCount: 1,
+          rejectCount: 1,
+          pendingCount: 0,
+          participantCount: 2,
+          requiredAgreeCount: 2,
+          canAdopt: false,
+        },
+      },
+    });
+
+    // A failed Adoption must not create an Activity.
+    const rejectedActivities = await ownerPage.request.get(
+      `/api/trips/${tripId}/activities`,
+    );
+
+    expect(rejectedActivities.ok()).toBe(true);
+
+    expect((await rejectedActivities.json()).activities).toHaveLength(0);
+
+    // Restore the original majority.
+    await memberReopenedDetail
+      .getByRole("button", { name: "Vote agree" })
+      .click();
+
+    await expect(
+      memberReopenedDetail.getByRole("button", {
+        name: "Vote agree",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    await expect(
+      reopenedDetail.getByRole("button", {
+        name: "Adopt proposal",
+        exact: true,
+      }),
+    ).toBeEnabled();
+
+    await expect(
+      reopenedDetail
+        .getByText("Agree", { exact: true })
+        .locator("..")
+        .locator("dd"),
+    ).toHaveText("2");
+
+    // Close the Member's Proposal detail before leaving.
+    await memberReopenedDetail
+      .locator("header")
+      .getByRole("button", {
+        name: "Close",
+        exact: true,
+      })
+      .click();
+
+    await expect(memberReopenedDetail).not.toBeVisible();
+
+    // Leave the Trip through the real membership UI.
+    await memberPage
+      .getByRole("button", {
+        name: "Leave trip",
+        exact: true,
+      })
+      .click();
+
+    const leaveDialog = memberPage.getByRole("dialog", {
+      name: "Leave this trip?",
+    });
+
+    await expect(leaveDialog).toBeVisible();
+
+    await leaveDialog
+      .getByRole("button", {
+        name: "Leave trip",
+        exact: true,
+      })
+      .click();
+
+    await expect(memberPage).toHaveURL(/\/home$/);
+
+    // A departed Member can no longer read the Proposal.
+    const formerMemberResponse = await memberPage.request.get(proposalUrl);
+
+    expect(formerMemberResponse.status()).toBe(404);
+
+    expect(await formerMemberResponse.json()).toMatchObject({
+      error: {
+        code: "TRIP_NOT_FOUND",
+      },
+    });
+
+    // A departed Member can no longer change their vote.
+    const formerMemberVote = await memberPage.request.put(
+      `${proposalUrl}/vote`,
+      {
+        data: {
+          decision: "REJECT",
+        },
+      },
+    );
+
+    expect(formerMemberVote.status()).toBe(404);
+
+    // Only current Trip members count toward the majority.
+    const membershipState = await ownerPage.request.get(proposalUrl);
+
+    expect(membershipState.ok()).toBe(true);
+
+    expect(await membershipState.json()).toMatchObject({
+      proposal: {
+        status: "PENDING",
+        currentUserDecision: "AGREE",
+        voteSummary: {
+          agreeCount: 1,
+          rejectCount: 0,
+          pendingCount: 0,
+          participantCount: 1,
+          requiredAgreeCount: 1,
+          canAdopt: true,
+        },
+      },
+    });
+
+    // Reload to obtain the current membership snapshot.
+    await ownerPage.reload();
+
+    const ownerAfterLeaveDetail = await openProposal(ownerPage, proposalTitle);
+
+    await expect(
+      ownerAfterLeaveDetail
+        .getByText("Agree", { exact: true })
+        .locator("..")
+        .locator("dd"),
+    ).toHaveText("1");
+
+    await expect(
+      ownerAfterLeaveDetail.getByRole("button", {
+        name: "Adopt proposal",
+        exact: true,
+      }),
+    ).toBeEnabled();
+
+    // Adopt the reopened Proposal again.
+    await ownerAfterLeaveDetail
+      .getByRole("button", {
+        name: "Adopt proposal",
+        exact: true,
+      })
+      .click();
+
+    const readoptDialog = ownerPage.getByRole("dialog", {
+      name: "Adopt proposal",
+    });
+
+    await expect(readoptDialog).toBeVisible();
+
+    await readoptDialog
+      .getByLabel("Day", { exact: true })
+      .selectOption(adoptionInput.itineraryDayId);
+
+    await readoptDialog.getByLabel("Start time").fill(adoptionInput.startTime);
+
+    await readoptDialog
+      .getByLabel("End time (optional)")
+      .fill(adoptionInput.endTime);
+
+    await readoptDialog
+      .getByRole("button", {
+        name: "Adopt proposal",
+        exact: true,
+      })
+      .click();
+
+    await expect(
+      ownerPage.getByText(`Adopted activity: ${proposalTitle}`),
+    ).toBeVisible();
+
+    // Verify the final persisted Proposal state.
+    const finalProposal = await ownerPage.request.get(proposalUrl);
+
+    expect(finalProposal.ok()).toBe(true);
+
+    expect(await finalProposal.json()).toMatchObject({
+      proposal: {
+        id: savedProposal.id,
+        status: "ACCEPTED",
+        currentUserDecision: "AGREE",
+        voteSummary: {
+          agreeCount: 1,
+          participantCount: 1,
+          canAdopt: false,
+        },
+      },
+    });
+
+    // Exactly one new Activity must exist.
+    const finalActivities = await ownerPage.request.get(
+      `/api/trips/${tripId}/activities`,
+    );
+
+    expect(finalActivities.ok()).toBe(true);
+
+    const finalActivityData = (await finalActivities.json()) as {
+      activities: Array<{
+        id: string;
+        title: string;
+        proposalId: string | null;
+      }>;
+    };
+
+    expect(finalActivityData.activities).toHaveLength(1);
+
+    expect(finalActivityData.activities[0]).toMatchObject({
+      title: proposalTitle,
+      proposalId: savedProposal.id,
+    });
+
+    // The deleted Activity must not have been restored.
+    expect(finalActivityData.activities[0].id).not.toBe(linkedActivities[0].id);
   } finally {
     await ownerContext.close();
     await memberContext.close();
