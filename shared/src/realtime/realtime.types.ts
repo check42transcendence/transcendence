@@ -1,4 +1,8 @@
 import type { Activity } from '../api/activities.types.js';
+import type {
+  SharedProposal,
+  SharedVoteSummary,
+} from '../api/proposals.types.js';
 
 export type UUID = string;
 export type ISODateTime = string;
@@ -30,7 +34,6 @@ export type RealtimeEventName =
   | 'proposal:reopened';
 
 // Activity payloads are fully typed here.
-// Proposal payload types belong to the Proposal/shared-types work.
 export interface ActivityRealtimeEventData {
   'activity:created': {
     activity: Activity;
@@ -56,5 +59,44 @@ export type ActivityRealtimePayload<
 export type ActivityServerToClientEvents = {
   [K in ActivityRealtimeEventName]: (
     event: ActivityRealtimePayload<K>,
+  ) => void;
+};
+
+// Proposal payload 
+export interface ProposalCreatedEventData {
+  proposal: SharedProposal;
+}
+
+export interface ProposalVoteUpdatedEventData {
+  proposalId: UUID;
+  voteSummary: SharedVoteSummary;
+}
+
+export interface ProposalAdoptedEventData {
+  proposal: SharedProposal;
+  activity: Activity;
+}
+
+export interface ProposalReopenedEventData {
+  proposal: SharedProposal;
+}
+
+export interface ProposalRealtimeEventData {
+  'proposal:created': ProposalCreatedEventData;
+  'proposal:vote-updated': ProposalVoteUpdatedEventData;
+  'proposal:adopted': ProposalAdoptedEventData;
+  'proposal:reopened': ProposalReopenedEventData;
+}
+
+export type ProposalRealtimeEventName =
+  keyof ProposalRealtimeEventData;
+
+export type ProposalRealtimePayload<
+  K extends ProposalRealtimeEventName,
+> = RealtimeEnvelope<ProposalRealtimeEventData[K]>;
+
+export type ProposalServerToClientEvents = {
+  [K in ProposalRealtimeEventName]: (
+    event: ProposalRealtimePayload<K>,
   ) => void;
 };

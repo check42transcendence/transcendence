@@ -41,6 +41,7 @@ describe('Activity HTTP integration (#95 / #96)', () => {
 
   const realtimeMock = {
     emitActivityToTrip: vi.fn().mockResolvedValue(undefined),
+    emitToTrip: vi.fn().mockResolvedValue(undefined),
     removeTripRoom: vi.fn().mockResolvedValue(undefined),
     removeUserFromTrip: vi.fn().mockResolvedValue(undefined),
   };
@@ -474,6 +475,7 @@ describe('Activity HTTP integration (#95 / #96)', () => {
       'activity:deleted',
       { activityId: created.id, reopenedProposalId: null },
     );
+    expect(realtimeMock.emitToTrip).not.toHaveBeenCalled();
   });
 
   it('reopens the Proposal and preserves its votes', async () => {
@@ -516,6 +518,25 @@ describe('Activity HTTP integration (#95 / #96)', () => {
       'activity:deleted',
       { activityId, reopenedProposalId: proposalId },
     );
+
+    expect(realtimeMock.emitToTrip).toHaveBeenCalledWith(
+      tripId,
+      'proposal:reopened',
+      {
+        proposal: expect.objectContaining({
+          id: proposalId,
+          status: 'PENDING',
+          voteSummary: expect.objectContaining({
+            agreeCount: 2,
+            canAdopt: true,
+          }),
+        }),
+      },
+    );
+
+    const payload = realtimeMock.emitToTrip.mock.calls[0][2];
+
+    expect(payload.proposal).not.toHaveProperty('currentUserDecision');
 
     const detail = await request(app.getHttpServer())
       .get(`/api/trips/${tripId}/proposals/${proposalId}`)
@@ -584,6 +605,7 @@ describe('Activity HTTP integration (#95 / #96)', () => {
       );
 
       expect(realtimeMock.emitActivityToTrip).not.toHaveBeenCalled();
+      expect(realtimeMock.emitToTrip).not.toHaveBeenCalled();
     } finally {
       await prisma.$executeRawUnsafe(`
         DROP TRIGGER IF EXISTS test_block_proposal_reopen_trigger
@@ -630,6 +652,18 @@ describe('Activity HTTP integration (#95 / #96)', () => {
     expect(await prisma.proposalVote.count({ where: { proposalId } })).toBe(2);
 
     expect(realtimeMock.emitActivityToTrip).toHaveBeenCalledTimes(1);
+    expect(realtimeMock.emitToTrip).toHaveBeenCalledTimes(1);
+
+    expect(realtimeMock.emitToTrip).toHaveBeenCalledWith(
+      tripId,
+      'proposal:reopened',
+      expect.objectContaining({
+        proposal: expect.objectContaining({
+          id: proposalId,
+          status: 'PENDING',
+        }),
+      }),
+    );
   });
 
   it('preserves the link when Proposal state is inconsistent', async () => {
@@ -656,5 +690,6 @@ describe('Activity HTTP integration (#95 / #96)', () => {
     expect(await prisma.proposalVote.count({ where: { proposalId } })).toBe(2);
 
     expect(realtimeMock.emitActivityToTrip).not.toHaveBeenCalled();
+    expect(realtimeMock.emitToTrip).not.toHaveBeenCalled();
   });
 });

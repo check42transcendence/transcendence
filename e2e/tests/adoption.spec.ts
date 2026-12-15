@@ -244,6 +244,19 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
 
     await memberPage.goto(workspaceUrl);
 
+    await expect(
+      memberPage.getByText("No proposals yet", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    // Detect any unintended full-page reload.
+    for (const page of [ownerPage, memberPage]) {
+      await page.evaluate(() => {
+        document.documentElement.dataset.proposalRealtime = "active";
+      });
+    }
+
     // Owner creates a Proposal.
     await ownerPage
       .getByRole("button", {
@@ -271,6 +284,12 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
       }),
     ).toBeVisible();
 
+    await expect(
+      memberPage.getByRole("heading", {
+        name: proposalTitle,
+        exact: true,
+      }),
+    ).toBeVisible();
     // Owner casts the first AGREE vote.
     const ownerDetail = await openProposal(ownerPage, proposalTitle);
 
@@ -286,19 +305,24 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
       }),
     ).toHaveAttribute("aria-pressed", "true");
 
-    await ownerDetail
-      .locator("header")
-      .getByRole("button", {
-        name: "Close",
-        exact: true,
-      })
-      .click();
-
-    // Member reloads and casts the second AGREE vote.
-    await memberPage.reload();
-
+    // Member sees the owner's vote without reloading.
     const memberDetail = await openProposal(memberPage, proposalTitle);
 
+    await expect(
+      memberDetail
+        .getByText("Agree", { exact: true })
+        .locator("..")
+        .locator("dd"),
+    ).toHaveText("1");
+
+    // Owner's vote must not become the Member's personal vote.
+    await expect(
+      memberDetail.getByRole("button", {
+        name: "Vote agree",
+      }),
+    ).toHaveAttribute("aria-pressed", "false");
+
+    // Member votes AGREE.
     await memberDetail
       .getByRole("button", {
         name: "Vote agree",
@@ -311,10 +335,22 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
       }),
     ).toHaveAttribute("aria-pressed", "true");
 
-    // Owner reloads to get the authoritative majority.
-    await ownerPage.reload();
+    // Owner's already-open detail updates automatically.
+    await expect(
+      ownerDetail.getByRole("button", {
+        name: "Adopt proposal",
+      }),
+    ).toBeEnabled();
 
-    const readyDetail = await openProposal(ownerPage, proposalTitle);
+    await memberDetail
+      .locator("header")
+      .getByRole("button", {
+        name: "Close",
+        exact: true,
+      })
+      .click();
+
+    const readyDetail = ownerDetail;
 
     const openAdoptButton = readyDetail.getByRole("button", {
       name: "Adopt proposal",
@@ -378,6 +414,45 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
     ).toBeVisible();
 
     // Verify persistence after reloading the Workspace.
+
+    // The other member receives the adopted Activity.
+    const memberDay = memberPage
+      .getByRole("heading", {
+        name: "Day 1",
+        exact: true,
+      })
+      .locator("xpath=ancestor::li[1]");
+
+    await expect(
+      memberDay.getByRole("heading", {
+        name: proposalTitle,
+        level: 4,
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const memberProposalSection = memberPage
+      .getByRole("heading", {
+        name: "Proposals",
+        exact: true,
+      })
+      .locator("xpath=ancestor::section[1]");
+
+    await expect(
+      memberProposalSection.getByText("Accepted", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    // Neither page needed a reload for realtime synchronization.
+    for (const page of [ownerPage, memberPage]) {
+      expect(
+        await page.evaluate(
+          () => document.documentElement.dataset.proposalRealtime,
+        ),
+      ).toBe("active");
+    }
+
     await ownerPage.reload();
 
     const persistedDay = ownerPage
@@ -520,6 +595,51 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
       }),
     ).toHaveCount(0);
 
+    // The member receives the Activity deletion.
+    await expect(
+      memberDay.getByRole("heading", {
+        name: proposalTitle,
+        level: 4,
+        exact: true,
+      }),
+    ).toHaveCount(0);
+
+    // The member also receives the Proposal reopening.
+    await expect(
+      memberProposalSection.getByText("Pending", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await expect(
+      memberProposalSection.getByText("Accepted", {
+        exact: true,
+      }),
+    ).toHaveCount(0);
+
+    const memberReopenedDetail = await openProposal(memberPage, proposalTitle);
+
+    // The member's original vote is preserved.
+    await expect(
+      memberReopenedDetail.getByRole("button", {
+        name: "Vote agree",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    await expect(
+      memberReopenedDetail.getByRole("button", {
+        name: "Adopt proposal",
+        exact: true,
+      }),
+    ).toBeEnabled();
+
+    // The member has never reloaded since joining the Workspace.
+    expect(
+      await memberPage.evaluate(
+        () => document.documentElement.dataset.proposalRealtime,
+      ),
+    ).toBe("active");
+
     // Verify persisted Proposal status and preserved votes.
     const reopenedResponse = await ownerPage.request.get(
       `/api/trips/${tripId}/proposals/${savedProposal?.id}`,
@@ -551,10 +671,7 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
     expect(remainingLinked).toHaveLength(0);
 
     // The reopened Proposal can be adopted again.
-    const reopenedDetail = await openProposal(
-      ownerPage,
-      proposalTitle,
-    );
+    const reopenedDetail = await openProposal(ownerPage, proposalTitle);
 
     await expect(
       reopenedDetail.getByRole("button", {
@@ -562,7 +679,6 @@ test("adopts a voted Proposal into the real itinerary", async ({ browser }) => {
         exact: true,
       }),
     ).toBeEnabled();
-
   } finally {
     await ownerContext.close();
     await memberContext.close();

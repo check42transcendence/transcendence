@@ -1,9 +1,8 @@
-import { useEffect, useId, useState, type SubmitEvent } from 'react'
-
 import type {
     AdoptProposalResult,
     Proposal,
     VoteDecision,
+    ProposalListResponse,
 } from '@tripcollab/shared'
 
 import {
@@ -12,6 +11,8 @@ import {
     getProposals,
     voteProposal,
 } from '../../api/proposals'
+
+import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react'
 
 import { ApiError } from '../../lib/http/api-error'
 import { t } from '../../shared/i18n/translation'
@@ -24,12 +25,16 @@ import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { Textarea } from '../ui/Textarea'
 import { AdoptionDialog } from './AdoptionDialog'
+import { useTripSync } from '../../realtime'
+import type { TripSync, TripSyncSource } from '../../realtime'
 
 type ProposalSectionProps = {
     tripId: string
     adoptionEnabled?: boolean
     onAdopted?: () => void
     refreshVersion?: number
+    onAccessLost?: () => void
+    sync?: TripSync
 }
 
 // Show Proposal status using the project's shared Badge component.
@@ -48,14 +53,19 @@ export function ProposalSection({
     adoptionEnabled = false,
     onAdopted,
     refreshVersion = 0,
+    onAccessLost,
+    sync,
 }: ProposalSectionProps) {
     const formId = useId()
 
     // Proposal list state.
     const [proposals, setProposals] = useState<Proposal[]>([])
-    const [listLoading, setListLoading] = useState(true)
-    const [listError, setListError] = useState('')
+    const [loadedOnce, setLoadedOnce] = useState(false)
+    const [localListError, setListError] = useState('')
     const [reloadVersion, setReloadVersion] = useState(0)
+
+    const detailRequest = useRef(0)
+    const accessLostRef = useRef(false)
 
     // Creation form state.
     const [createOpen, setCreateOpen] = useState(false)
@@ -79,47 +89,134 @@ export function ProposalSection({
     // Feedback after a successful Adoption response.
     const [adoptedActivity, setAdoptedActivity] = useState<{
         title: string
+        proposalId: string
         refreshVersion: number
     } | null>(null)
 
-    // Load Proposals whenever the Trip changes or a refresh is requested.
-    useEffect(() => {
-        let active = true
+    // Keep Proposal state synchronized through the shared Trip coordinator.
+    const source: TripSyncSource<ProposalListResponse> = {
+        fetchSnapshot: () => getProposals(tripId),
 
-        async function loadProposals(): Promise<void> {
-            setListLoading(true)
+        applySnapshot: ({ proposals: latest }) => {
+            setProposals(latest)
+            setLoadedOnce(true)
             setListError('')
-            setProposals([])
 
-            try {
-                const result = await getProposals(tripId)
+            // Refresh an already-open Proposal detail.
+            if (selectedId) {
+                detailRequest.current += 1
 
-                if (active) {
-                    setProposals(result.proposals)
-                }
-            } catch {
-                if (active) {
-                    setListError(t('proposals.list.error'))
-                }
-            } finally {
-                if (active) {
-                    setListLoading(false)
-                }
+                const current = latest.find(
+                    (proposal) => proposal.id === selectedId,
+                )
+
+                setDetail(current ?? null)
+                setDetailLoading(false)
+                setDetailError(current ? '' : t('proposals.detail.unavailable'))
             }
-        }
 
-        void loadProposals()
+            // Refresh Adoption eligibility without resetting the form draft.
+            setAdoptionTarget((current) =>
+                current
+                    ? (latest.find((proposal) => proposal.id === current.id) ??
+                      null)
+                    : null,
+            )
 
-        return () => {
-            active = false
-        }
-    }, [tripId, reloadVersion, refreshVersion])
+            // Remove stale Adoption success feedback after Reopen.
+            setAdoptedActivity((current) =>
+                current &&
+                latest.some(
+                    (proposal) =>
+                        proposal.id === current.proposalId &&
+                        proposal.status === 'ACCEPTED',
+                )
+                    ? current
+                    : null,
+            )
+        },
 
-    // Load detail only when the user opens a Proposal.
+        applyEvent: (eventName, envelope) => {
+            if (envelope.tripId !== tripId) return
+
+            switch (eventName) {
+                case 'proposal:created':
+                case 'proposal:vote-updated':
+                case 'proposal:adopted':
+                case 'proposal:reopened':
+                    // Refetch personalized, authoritative REST state.
+                    setReloadVersion((version) => version + 1)
+                    break
+            }
+        },
+
+        clear: () => {
+            accessLostRef.current = true
+            detailRequest.current += 1
+
+            setProposals([])
+            setDetail(null)
+            setDetailLoading(false)
+            setAdoptionTarget(null)
+            setAdoptedActivity(null)
+            setCreateOpen(false)
+            setLoadedOnce(true)
+
+            setListError(t('proposals.list.error'))
+            setDetailError(t('proposals.adopt.permission'))
+        },
+    }
+
+    const { status, resync, reportError } = useTripSync(
+        tripId,
+        source,
+        { onAccessLost: () => onAccessLost?.() },
+        sync,
+    )
+
+    const listLoading = !loadedOnce && status === 'syncing'
+
+    const listError =
+        status === 'error' ? t('proposals.list.error') : localListError
+
+    const accessLost = status === 'access-lost'
+
+    // Keep manual Retry and the existing #47 refresh callback working.
+    const lastRefresh = useRef({
+        reloadVersion,
+        refreshVersion,
+    })
+
     useEffect(() => {
-        if (!selectedId) return
+        if (
+            lastRefresh.current.reloadVersion === reloadVersion &&
+            lastRefresh.current.refreshVersion === refreshVersion
+        ) {
+            return
+        }
+
+        lastRefresh.current = {
+            reloadVersion,
+            refreshVersion,
+        }
+
+        resync()
+    }, [reloadVersion, refreshVersion, resync])
+
+    // Load the detail on demand and ignore superseded requests.
+    useEffect(() => {
+        if (!selectedId || accessLost) return
 
         let active = true
+        const requestId = ++detailRequest.current
+
+        function isCurrent(): boolean {
+            return (
+                active &&
+                detailRequest.current === requestId &&
+                !accessLostRef.current
+            )
+        }
 
         async function loadDetail(): Promise<void> {
             setDetail(null)
@@ -129,11 +226,13 @@ export function ProposalSection({
             try {
                 const result = await getProposal(tripId, selectedId!)
 
-                if (active) {
+                if (isCurrent()) {
                     setDetail(result.proposal)
                 }
             } catch (error) {
-                if (active) {
+                if (isCurrent()) {
+                    reportError(error)
+
                     setDetailError(
                         error instanceof ApiError &&
                             error.code === 'PROPOSAL_NOT_FOUND'
@@ -142,7 +241,7 @@ export function ProposalSection({
                     )
                 }
             } finally {
-                if (active) {
+                if (isCurrent()) {
                     setDetailLoading(false)
                 }
             }
@@ -153,7 +252,7 @@ export function ProposalSection({
         return () => {
             active = false
         }
-    }, [tripId, selectedId, detailVersion])
+    }, [tripId, selectedId, detailVersion, accessLost, reportError])
 
     function closeCreate(): void {
         if (createLoading) return
@@ -189,8 +288,9 @@ export function ProposalSection({
         closeDetail()
     }
 
-    // Apply the authoritative Adoption response and notify the Workspace.
     function handleAdopted(result: AdoptProposalResult): void {
+        if (accessLostRef.current) return
+
         setProposals((current) =>
             current.map((proposal) =>
                 proposal.id === result.proposal.id ? result.proposal : proposal,
@@ -199,13 +299,18 @@ export function ProposalSection({
 
         setAdoptedActivity({
             title: result.activity.title,
+            proposalId: result.proposal.id,
             refreshVersion,
         })
+
         setAdoptionTarget(null)
+
         onAdopted?.()
+        resync()
     }
 
     function handleProposalUpdated(latest: Proposal): void {
+        if (accessLostRef.current) return
         // Update the Proposal list with the latest backend data.
         setProposals((current) =>
             current.map((proposal) =>
@@ -217,6 +322,7 @@ export function ProposalSection({
         setAdoptionTarget((current) =>
             current?.id === latest.id ? latest : current,
         )
+        resync()
     }
 
     function clearInaccessibleProposal(message: string): void {
@@ -251,6 +357,9 @@ export function ProposalSection({
             const result = await voteProposal(tripId, proposalId, {
                 decision,
             })
+            if (accessLostRef.current) return
+
+            detailRequest.current += 1
 
             // The backend response is authoritative.
             setDetail(result.proposal)
@@ -261,7 +370,9 @@ export function ProposalSection({
                     proposal.id === proposalId ? result.proposal : proposal,
                 ),
             )
+            resync()
         } catch (error) {
+            reportError(error)
             if (error instanceof ApiError) {
                 switch (error.code) {
                     case 'VALIDATION_ERROR':
@@ -271,6 +382,7 @@ export function ProposalSection({
                     case 'PROPOSAL_VOTING_CLOSED':
                         setVoteError(t('proposals.vote.closedConflict'))
                         setDetailVersion((version) => version + 1)
+                        resync()
                         break
 
                     case 'PROPOSAL_NOT_FOUND':
@@ -335,6 +447,7 @@ export function ProposalSection({
                 title: normalizedTitle,
                 description: description.trim() || null,
             })
+            if (accessLostRef.current) return
 
             setCreateOpen(false)
             setTitle('')
@@ -343,6 +456,7 @@ export function ProposalSection({
             // Reload from the backend to preserve canonical list ordering.
             setReloadVersion((version) => version + 1)
         } catch (error) {
+            reportError(error)
             if (
                 error instanceof ApiError &&
                 error.code === 'VALIDATION_ERROR'
@@ -701,6 +815,7 @@ export function ProposalSection({
                     onClose={() => setAdoptionTarget(null)}
                     onAdopted={handleAdopted}
                     onProposalUpdated={handleProposalUpdated}
+                    onRequestError={reportError}
                 />
             )}
         </section>

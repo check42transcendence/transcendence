@@ -1,4 +1,3 @@
-
 // @vitest-environment jsdom
 
 import {
@@ -22,6 +21,12 @@ import {
 
 import type { Proposal } from '@tripcollab/shared'
 import { ProposalSection } from './ProposalSection'
+
+vi.mock('../../realtime/socket', async () =>
+    (
+        await import('../../test-utils/fake_realtime_socket')
+    ).createFakeRealtimeSocketModule(),
+)
 
 const pending: Proposal = {
     id: 'proposal-1',
@@ -76,16 +81,9 @@ beforeAll(() => {
 afterAll(() => {
     for (const [name, descriptor] of Object.entries(oldMethods)) {
         if (descriptor) {
-            Object.defineProperty(
-                HTMLDialogElement.prototype,
-                name,
-                descriptor,
-            )
+            Object.defineProperty(HTMLDialogElement.prototype, name, descriptor)
         } else {
-            Reflect.deleteProperty(
-                HTMLDialogElement.prototype,
-                name,
-            )
+            Reflect.deleteProperty(HTMLDialogElement.prototype, name)
         }
     }
 })
@@ -107,10 +105,7 @@ function mockRequests() {
 
     const fakeFetch = vi.fn(
         async (url: string, options?: RequestInit): Promise<Response> => {
-            if (
-                url === '/api/trips/trip-1/proposals' &&
-                !options?.method
-            ) {
+            if (url === '/api/trips/trip-1/proposals' && !options?.method) {
                 return json({ proposals: [current] })
             }
 
@@ -121,23 +116,21 @@ function mockRequests() {
                 return json({ proposal: current })
             }
 
-            if (
-                url === '/api/trips/trip-1/days' &&
-                !options?.method
-            ) {
+            if (url === '/api/trips/trip-1/days' && !options?.method) {
                 return json({
-                    days: [{
-                        id: 'day-1',
-                        tripId: 'trip-1',
-                        dayNumber: 1,
-                        date: '2027-02-04',
-                    }],
+                    days: [
+                        {
+                            id: 'day-1',
+                            tripId: 'trip-1',
+                            dayNumber: 1,
+                            date: '2027-02-04',
+                        },
+                    ],
                 })
             }
 
             if (
-                url ===
-                    '/api/trips/trip-1/proposals/proposal-1/adopt' &&
+                url === '/api/trips/trip-1/proposals/proposal-1/adopt' &&
                 options?.method === 'POST'
             ) {
                 current = {
@@ -149,14 +142,17 @@ function mockRequests() {
                     },
                 }
 
-                return json({
-                    proposal: current,
-                    activity: {
-                        id: 'activity-1',
-                        title: 'Visit Louvre',
-                        proposalId: 'proposal-1',
+                return json(
+                    {
+                        proposal: current,
+                        activity: {
+                            id: 'activity-1',
+                            title: 'Visit Louvre',
+                            proposalId: 'proposal-1',
+                        },
                     },
-                }, 201)
+                    201,
+                )
             }
 
             throw new Error(`Unexpected request: ${url}`)
@@ -211,12 +207,7 @@ describe('Proposal Adoption feature gate', () => {
     it('updates Proposal state after mocked Adoption', async () => {
         const fakeFetch = mockRequests()
 
-        render(
-            <ProposalSection
-                tripId="trip-1"
-                adoptionEnabled
-            />,
-        )
+        render(<ProposalSection tripId="trip-1" adoptionEnabled />)
 
         const detail = await openProposal()
 
@@ -234,15 +225,13 @@ describe('Proposal Adoption feature gate', () => {
             name: 'Day 1 · 2027-02-04',
         })
 
-        fireEvent.change(
-            within(dialog).getByLabelText('Day'),
-            { target: { value: 'day-1' } },
-        )
+        fireEvent.change(within(dialog).getByLabelText('Day'), {
+            target: { value: 'day-1' },
+        })
 
-        fireEvent.change(
-            within(dialog).getByLabelText('Start time'),
-            { target: { value: '10:00' } },
-        )
+        fireEvent.change(within(dialog).getByLabelText('Start time'), {
+            target: { value: '10:00' },
+        })
 
         fireEvent.click(
             within(dialog).getByRole('button', {
@@ -264,5 +253,97 @@ describe('Proposal Adoption feature gate', () => {
             ),
         ).toHaveLength(1)
     })
-})
 
+    it.each(['days', 'adopt', 'refresh'] as const)(
+        'clears Proposal data when access is lost during %s',
+        async (stage) => {
+            const fakeFetch = mockRequests()
+            const onAccessLost = vi.fn()
+
+            const denied = () =>
+                json(
+                    {
+                        error: {
+                            code: 'MEMBERSHIP_REQUIRED',
+                            message: 'Access denied',
+                            details: {},
+                        },
+                    },
+                    403,
+                )
+
+            render(
+                <ProposalSection
+                    tripId="trip-1"
+                    adoptionEnabled
+                    onAccessLost={onAccessLost}
+                />,
+            )
+
+            const detail = await openProposal()
+
+            if (stage === 'days') {
+                fakeFetch.mockResolvedValueOnce(denied())
+            }
+
+            fireEvent.click(
+                within(detail).getByRole('button', {
+                    name: 'Adopt proposal',
+                }),
+            )
+
+            if (stage !== 'days') {
+                const dialog = await screen.findByRole('dialog', {
+                    name: 'Adopt proposal',
+                })
+
+                await within(dialog).findByRole('option', {
+                    name: 'Day 1 · 2027-02-04',
+                })
+
+                fireEvent.change(within(dialog).getByLabelText('Day'), {
+                    target: { value: 'day-1' },
+                })
+
+                fireEvent.change(within(dialog).getByLabelText('Start time'), {
+                    target: { value: '10:00' },
+                })
+
+                if (stage === 'refresh') {
+                    fakeFetch.mockResolvedValueOnce(
+                        json(
+                            {
+                                error: {
+                                    code: 'PROPOSAL_MAJORITY_LOST',
+                                    message: 'Majority lost',
+                                    details: {},
+                                },
+                            },
+                            409,
+                        ),
+                    )
+                }
+
+                fakeFetch.mockResolvedValueOnce(denied())
+
+                fireEvent.click(
+                    within(dialog).getByRole('button', {
+                        name: 'Adopt proposal',
+                    }),
+                )
+            }
+
+            await waitFor(() => {
+                expect(onAccessLost).toHaveBeenCalledOnce()
+
+                expect(screen.queryByText('Visit Louvre')).toBeNull()
+
+                expect(
+                    screen.queryByRole('dialog', {
+                        name: 'Adopt proposal',
+                    }),
+                ).toBeNull()
+            })
+        },
+    )
+})

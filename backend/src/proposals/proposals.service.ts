@@ -1,10 +1,9 @@
-
 import {
   Injectable,
   Inject,
   NotFoundException,
   ConflictException,
-  BadRequestException
+  BadRequestException,
 } from '@nestjs/common';
 
 import { Prisma } from '../generated/prisma/client.js';
@@ -12,23 +11,10 @@ import { PrismaService } from '../database/prisma.service.js';
 import { CreateProposalDto } from './dto/create-proposal.dto.js';
 import { VoteProposalDto } from './dto/vote-proposal.dto.js';
 import { AdoptProposalDto } from './dto/adopt-proposal.dto.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 
-type ProposalRecord = {
-  id: string;
-  tripId: string;
-  title: string;
-  description: string | null;
-  status: 'PENDING' | 'ACCEPTED';
-  createdAt: Date;
-  creator: {
-    id: string;
-    username: string;
-  };
-  votes: {
-    userId: string;
-    decision: 'AGREE' | 'REJECT';
-  }[];
-};
+import { publicProposal, toProposalResponse } from './proposal.mapper.js';
+import { emitProposalAfterCommit } from './proposal-realtime.js';
 
 type AdoptionIds = {
   userId: string;
@@ -48,6 +34,8 @@ export class ProposalsService {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
+    @Inject(RealtimeService)
+    private readonly realtime: Pick<RealtimeService, 'emitToTrip'>,
   ) {}
 
   private tripNotFound(): never {
@@ -83,22 +71,22 @@ export class ProposalsService {
     }
   }
 
-// Protect the Trip from deletion while creating a Proposal.
-private async lockTrip(
-  tx: Prisma.TransactionClient,
-  tripId: string,
-): Promise<void> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
+  // Protect the Trip from deletion while creating a Proposal.
+  private async lockTrip(
+    tx: Prisma.TransactionClient,
+    tripId: string,
+  ): Promise<void> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT id
     FROM "trip"
     WHERE id = ${tripId}::uuid
     FOR KEY SHARE
   `;
 
-  if (rows.length === 0) {
-    this.tripNotFound();
+    if (rows.length === 0) {
+      this.tripNotFound();
+    }
   }
-}
   // Lock membership against concurrent deletion during creation.
   private async lockTripMember(
     tx: Prisma.TransactionClient,
@@ -118,60 +106,12 @@ private async lockTrip(
     }
   }
 
-  private toResponse(
-    proposal: ProposalRecord,
-    participantCount: number,
-    userId: string,
-  ) {
-    const agreeCount = proposal.votes.filter(
-      (vote) => vote.decision === 'AGREE',
-    ).length;
-
-    const rejectCount = proposal.votes.filter(
-      (vote) => vote.decision === 'REJECT',
-    ).length;
-
-    const requiredAgreeCount = Math.floor(participantCount / 2) + 1;
-
-    const currentUserVote = proposal.votes.find(
-      (vote) => vote.userId === userId,
-    );
-
-    return {
-      id: proposal.id,
-      tripId: proposal.tripId,
-      title: proposal.title,
-      description: proposal.description,
-      status: proposal.status,
-      createdBy: {
-        id: proposal.creator.id,
-        username: proposal.creator.username,
-      },
-      createdAt: proposal.createdAt.toISOString(),
-      voteSummary: {
-        agreeCount,
-        rejectCount,
-        pendingCount: participantCount - agreeCount - rejectCount,
-        participantCount,
-        requiredAgreeCount,
-        canAdopt:
-          proposal.status === 'PENDING' &&
-          agreeCount >= requiredAgreeCount,
-      },
-      currentUserDecision: currentUserVote?.decision ?? null,
-    };
-  }
-
   // Create a Proposal while holding the creator's membership lock.
-  async create(
-    userId: string,
-    tripId: string,
-    input: CreateProposalDto,
-  ) {
-    return this.prisma.$transaction(async (tx) => {
- 	 // Always lock the parent Trip before its Membership.
-  	await this.lockTrip(tx, tripId);
- 	await this.lockTripMember(tx, userId, tripId);
+  async create(userId: string, tripId: string, input: CreateProposalDto) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Always lock the parent Trip before its Membership.
+      await this.lockTrip(tx, tripId);
+      await this.lockTripMember(tx, userId, tripId);
 
       const proposal = await tx.proposal.create({
         data: {
@@ -203,11 +143,17 @@ private async lockTrip(
       });
 
       return {
-        proposal: this.toResponse(proposal, participantCount, userId),
+        proposal: toProposalResponse(proposal, participantCount, userId),
       };
     });
+
+    await emitProposalAfterCommit(this.realtime, tripId, 'proposal:created', {
+      proposal: publicProposal(result.proposal),
+    });
+
+    return result;
   }
-  
+
   // Create or change one vote while preserving Trip/Proposal lock order.
   async vote(
     userId: string,
@@ -215,7 +161,7 @@ private async lockTrip(
     proposalId: string,
     input: VoteProposalDto,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // 1. Lock the parent Trip first.
       const lockedTrips = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id
@@ -321,13 +267,21 @@ private async lockTrip(
 
       // 8. Reuse the existing canonical response and majority calculation.
       return {
-        proposal: this.toResponse(
-          proposal,
-          participantCount,
-          userId,
-        ),
+        proposal: toProposalResponse(proposal, participantCount, userId),
       };
     });
+
+    await emitProposalAfterCommit(
+      this.realtime,
+      tripId,
+      'proposal:vote-updated',
+      {
+        proposalId,
+        voteSummary: result.proposal.voteSummary,
+      },
+    );
+
+    return result;
   }
 
   // Serialize Adoption with membership and voting mutations.
@@ -362,10 +316,7 @@ private async lockTrip(
     return rows[0]?.status ?? null;
   }
 
-  private adoptionConflict(
-    code: string,
-    message: string,
-  ): never {
+  private adoptionConflict(code: string, message: string): never {
     throw new ConflictException({
       error: {
         code,
@@ -374,7 +325,6 @@ private async lockTrip(
       },
     });
   }
-
 
   // Read votes belonging only to current Trip members.
   private async adoptionSnapshot(
@@ -456,9 +406,7 @@ private async lockTrip(
         proposalId: ids.proposalId,
         title: input.title,
         startTime: this.toDatabaseTime(input.startTime),
-        endTime: input.endTime
-          ? this.toDatabaseTime(input.endTime)
-          : null,
+        endTime: input.endTime ? this.toDatabaseTime(input.endTime) : null,
         location: input.location?.trim() || null,
         description: input.description?.trim() || null,
         createdBy: ids.userId,
@@ -500,70 +448,80 @@ private async lockTrip(
     proposalId: string,
     input: AdoptProposalDto,
   ) {
-    return this.prisma.$transaction(async (tx) => {
-      // One lock order for Vote, Membership, and Adoption.
-      await this.lockAdoptionTrip(tx, tripId);
-      const status = await this.lockAdoptionProposal(
-        tx, tripId, proposalId,
-      );
-      await this.requireTripMember(tx, userId, tripId);
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        // One lock order for Vote, Membership, and Adoption.
+        await this.lockAdoptionTrip(tx, tripId);
+        const status = await this.lockAdoptionProposal(tx, tripId, proposalId);
+        await this.requireTripMember(tx, userId, tripId);
 
-      if (status === null) {
-        throw new NotFoundException({
-          error: {
-            code: 'PROPOSAL_NOT_FOUND',
-            message: 'Proposal not found',
-            details: {},
-          },
-        });
-      }
+        if (status === null) {
+          throw new NotFoundException({
+            error: {
+              code: 'PROPOSAL_NOT_FOUND',
+              message: 'Proposal not found',
+              details: {},
+            },
+          });
+        }
 
-      if (status !== 'PENDING') {
-        this.adoptionConflict(
-          'PROPOSAL_ALREADY_ACCEPTED',
-          'Proposal already accepted',
-        );
-      }
+        if (status !== 'PENDING') {
+          this.adoptionConflict(
+            'PROPOSAL_ALREADY_ACCEPTED',
+            'Proposal already accepted',
+          );
+        }
 
-      // Never trust the previously displayed majority.
-      const snapshot = await this.adoptionSnapshot(
-        tx, tripId, proposalId,
-      );
-      const current = this.toResponse(
-        snapshot.proposal, snapshot.participantCount, userId,
-      );
-
-      if (!current.voteSummary.canAdopt) {
-        this.adoptionConflict(
-          'PROPOSAL_MAJORITY_LOST',
-          'Proposal majority was lost',
-        );
-      }
-
-      await this.validateAdoptionSchedule(tx, tripId, input);
-
-      // Both writes use the same transaction client.
-      const activity = await this.createAdoptedActivity(
-        tx, { userId, tripId, proposalId }, input,
-      );
-      const updated = await tx.proposal.update({
-        where: { id: proposalId },
-        data: { status: 'ACCEPTED' },
-      });
-
-      return {
-        proposal: this.toResponse(
-          { ...snapshot.proposal, status: updated.status },
+        // Never trust the previously displayed majority.
+        const snapshot = await this.adoptionSnapshot(tx, tripId, proposalId);
+        const current = toProposalResponse(
+          snapshot.proposal,
           snapshot.participantCount,
           userId,
-        ),
-        activity: this.toAdoptedActivity(activity),
-      };
-    }, {
-      maxWait: 10000,
-      timeout: 15000,
-      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+        );
+
+        if (!current.voteSummary.canAdopt) {
+          this.adoptionConflict(
+            'PROPOSAL_MAJORITY_LOST',
+            'Proposal majority was lost',
+          );
+        }
+
+        await this.validateAdoptionSchedule(tx, tripId, input);
+
+        // Both writes use the same transaction client.
+        const activity = await this.createAdoptedActivity(
+          tx,
+          { userId, tripId, proposalId },
+          input,
+        );
+        const updated = await tx.proposal.update({
+          where: { id: proposalId },
+          data: { status: 'ACCEPTED' },
+        });
+
+        return {
+          proposal: toProposalResponse(
+            { ...snapshot.proposal, status: updated.status },
+            snapshot.participantCount,
+            userId,
+          ),
+          activity: this.toAdoptedActivity(activity),
+        };
+      },
+      {
+        maxWait: 10000,
+        timeout: 15000,
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      },
+    );
+
+    await emitProposalAfterCommit(this.realtime, tripId, 'proposal:adopted', {
+      proposal: publicProposal(result.proposal),
+      activity: result.activity,
     });
+
+    return result;
   }
 
   // Read the list using one consistent database snapshot.
@@ -576,10 +534,7 @@ private async lockTrip(
           where: {
             tripId: tripId,
           },
-          orderBy: [
-            { createdAt: 'desc' },
-            { id: 'desc' },
-          ],
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           include: {
             creator: {
               select: {
@@ -613,7 +568,7 @@ private async lockTrip(
 
         return {
           proposals: proposals.map((proposal) =>
-            this.toResponse(proposal, participantCount, userId),
+            toProposalResponse(proposal, participantCount, userId),
           ),
         };
       },
@@ -624,11 +579,7 @@ private async lockTrip(
   }
 
   // Read one Proposal from the same consistent snapshot.
-  async findOne(
-    userId: string,
-    tripId: string,
-    proposalId: string,
-  ) {
+  async findOne(userId: string, tripId: string, proposalId: string) {
     return this.prisma.$transaction(
       async (tx) => {
         await this.requireTripMember(tx, userId, tripId);
@@ -680,7 +631,7 @@ private async lockTrip(
         });
 
         return {
-          proposal: this.toResponse(proposal, participantCount, userId),
+          proposal: toProposalResponse(proposal, participantCount, userId),
         };
       },
       {
