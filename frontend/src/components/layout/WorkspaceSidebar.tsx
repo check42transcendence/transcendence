@@ -14,10 +14,11 @@ type WorkspaceSidebarProps = {
 }
 
 function getNavLinkStyles({ isActive }: { isActive: boolean }) {
-    return `tc-focus flex items-center gap-3 rounded-control px-4 py-3 font-medium transition-colors
+    return `tc-focus flex min-w-0 flex-col items-center gap-1 rounded-control px-1 py-2 text-caption font-medium transition-colors
+        lg:flex-row lg:gap-3 lg:px-4 lg:py-3 lg:text-body
         ${isActive
             ? 'bg-selected text-brand'
-            : 'text-muted hover:bg-surface-secondary hover:text-ink'
+            : 'text-muted hover:bg-surface-secondary'
         }`
 }
 
@@ -56,18 +57,18 @@ export function WorkspaceSidebar({ trip }: WorkspaceSidebarProps) {
             </Link>
 
             {trip && (
-                <div className="my-6 border-b border-border pb-6">
+                <div className="my-3 border-b border-border pb-3">
                     <h2 className="wrap-anywhere text-section-title font-semibold">
                         {trip.title}
                     </h2>
 
-                    <p className="mt-2 text-small text-muted">
+                    <p className="mt-1 text-small text-muted">
                         {trip.startDate} - {trip.endDate}
                     </p>
                 </div>
             )}
 
-            <nav className="flex flex-col gap-2">
+            <nav className="grid grid-cols-4 gap-1 lg:flex lg:flex-col lg:gap-2">
                 {navItems.map(({ to, label, icon: Icon }) => (
                     <NavLink
                         key={to}

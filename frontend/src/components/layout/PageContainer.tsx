@@ -24,7 +24,7 @@ export function PageContainer({
     return (
         <div className="flex min-h-screen flex-col">
             {variant === 'default' && <Header />}
-            <main className={`mx-auto w-full flex-1 ${sizeStyles[size]} px-4 py-12 ${className}`}>
+            <main className={`mx-auto w-full flex-1 ${sizeStyles[size]} px-4 py-6 ${className}`}>
                 {children}
             </main>
             {variant === 'default' && <footer>Footer</footer>}

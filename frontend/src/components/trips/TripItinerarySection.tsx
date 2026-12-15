@@ -428,7 +428,7 @@ export function TripItinerarySection({
     }
 
     return (
-        <section className="mt-6">
+        <section>
             <h2 className="text-card-title font-medium">
                 {t('trips.workspace.days.title')}
             </h2>

@@ -101,6 +101,9 @@ export const en = {
         'Unable to delete the trip. Please try again.',
     'trips.workspace.nav.itinerary': 'Itinerary',
     'trips.workspace.nav.details': 'Trip Details',
+    'trips.workspace.details.description': 'Description',
+    'trips.workspace.details.dangerZone': 'Danger Zone',
+    'trips.workspace.details.deleteTitle': 'Delete this trip',
 
     // Trip members, invitations, and leave actions.
     'membership.title': 'Members',

@@ -108,7 +108,7 @@ export function TripWorkspacePage() {
                 {t('trips.workspace.title')}
             </h1>
 
-            <div className="grid gap-8 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
                 <WorkspaceSidebar trip={tripLoading || tripError ? null : trip} />
 
                 <div className="min-w-0">
