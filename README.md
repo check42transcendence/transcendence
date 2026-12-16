@@ -7,7 +7,7 @@
 A collaborative travel planning platform for small groups who have
 already decided to travel together.
 
-The planned core features include trip workspaces, shared itineraries,
+The core features include trip workspaces, shared itineraries,
 proposals, voting, and real-time collaboration.
 
 ## Current Status
@@ -58,6 +58,10 @@ P0 feature implementation is integrated. Final product-wide acceptance is tracke
 - `.github/workflows/ci.yml`: automated project checks.
 
 ## Containerized Application
+
+For clean-checkout validation, use a unique Compose project name, such as `docker compose -p transcendence-104 up --build --detach --wait`.
+
+Use the same project name for all subsequent Compose commands to avoid modifying or removing an existing development environment.
 
 ### Prerequisites
 
@@ -246,15 +250,18 @@ cd ..
 
 ```bash
 cd frontend
+npm ci
 npm run lint
 npm run build
 npm test
+cd ..
 ```
 
 ### Backend:
 
 ```bash
 cd backend
+npm ci
 export DATABASE_URL='postgresql://transcendence:validation_only@localhost:5432/transcendence'
 export JWT_SECRET='local-test-only-secret'
 npm run prisma:validate
@@ -295,7 +302,12 @@ a database whose name does not end with `_test`.
 Database tests may clear table data between tests, but they preserve the
 database schema and Prisma migration history.
 
+For database setup and detailed test instructions, see
+the [database migration and testing guide](docs/database/migration-and-testing-guide.md).
+
 ### Containerized stack:
+
+Run the following commands from the repository root.
 
 Generate the local certificate first using the setup instructions above.
 
@@ -315,7 +327,7 @@ Expect HTTP `308` with an HTTPS redirect, followed by HTTPS `200` and
 
 Playwright validates authentication, Trip management, Membership, Activity operations, realtime synchronization, Proposal voting and adoption, and API validation against the integrated application.
 
-Tests use an isolated Docker stack and a dedicated test database. See the 
+Tests use an isolated Docker stack and a dedicated test database. See the
 [E2E guide](e2e/README.md) for commands, failure records, and cleanup.
 
 ## Continuous Integration
@@ -330,8 +342,8 @@ GitHub Actions runs the following jobs for pull requests targeting
   and end-to-end tests.
 - `Container checks`: temporary certificate generation, Compose validation,
   image builds, health checks, HTTP redirection, and HTTPS page/API checks.
-- `Browser E2E checks`: isolated test stack, automatic migrations, Chromium
-  Auth and Trip tests, failure trace upload, and test environment cleanup.
+- `Browser E2E checks`: isolated test stack, automatic migrations,
+  Playwright Chromium tests, failure trace upload, and test environment cleanup.
 
 ## Resources
 

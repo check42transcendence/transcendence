@@ -100,9 +100,10 @@ Expected:
 
 ### Step 5 — Proposal and Voting
 
-B creates the Proposal Visit the Louvre.
+C creates the Proposal Visit the Louvre.
 
-A and B vote Agree. C initially votes Reject, then changes to Agree if demonstrating vote changes.
+A votes Agree. C votes Reject. B then votes Agree.
+C changes the vote from Reject to Agree.
 
 Expected:
 
@@ -150,8 +151,10 @@ C leaves the Trip.
 Expected:
 
 - C loses Workspace access.
-- C's previous contributions remain.
-- C's votes are removed and the current voting majority is recalculated.
+- The Proposal created by C remains available to A and B.
+- C's vote is removed.
+- The participant count changes from three to two, and the Agree count changes from three to two.
+- The voting majority is recalculated based on current membership.
 - A and B retain their access.
 
 ### Step 10 — Delete the Trip

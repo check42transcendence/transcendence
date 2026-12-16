@@ -105,7 +105,6 @@ then explicitly discard the draft and use the latest version before editing agai
 `src/api/activities.ts` uses shared types from `shared/src/api/activities.types.ts`.
 Reads and saves expect `{ activities: [...] }` or `{ activity: ... }`.
 Deletion returns `200` with `deletedActivityId` and `reopenedProposalId`.
-Refreshing the Proposal area after reopening is left to the Proposal UI integration.
 
 Activity operations are integrated with the real backend and Socket.IO synchronization.
 

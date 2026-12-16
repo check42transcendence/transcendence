@@ -68,6 +68,18 @@ Expect all tests to pass. Chromium runs without a visible window.
 The Docker workflow does not require connecting your development container
 to the test network or running migrations manually.
 
+### Isolated acceptance environments
+
+For independent acceptance testing, use a unique Docker Compose project name, such as `transcendence-143`.
+
+Use the same project name for startup, test execution, logs, and cleanup.
+
+Separate project names isolate containers, networks, and database volumes, but do not change the published HTTPS port. Only one E2E stack can use port `9443` on the same host at a time.
+
+For manual browser testing, trust the local certificate as described in the [project README](../README.md#containerized-application).
+
+Use separate browser profiles when testing different users or application environments. Cookies may be shared across different localhost ports within the same browser profile.
+
 ## Failure records and CI
 
 Failed tests retain traces under `e2e/test-results/`, which is ignored by Git.
