@@ -4,14 +4,28 @@ Reference date: 2026-10-27. This is the P0 target design, not a claim that all t
 
 ## Current implementation
 
-Status checked: 2026-11-05.
+Status checked: 2026-12-16.
 
-- Implemented tables: `user`, `trip`, `trip_member`, `itinerary_day`, `proposal`, and `proposal_vote`.
-- Invitations and Activities below are planned P0 tables. Proposal creation, list, and detail APIs are implemented; voting/adoption APIs and the Activity relation remain pending.
-- Trip creation now saves Owner membership and all Days atomically; member-scoped list, detail, and Days APIs are implemented.
-- Constraint tests are in `backend/test/database/trip.db-spec.ts` and `proposal.db-spec.ts`.
+The integrated P0 database schema includes:
 
-[View the SVG diagram](p0-database-erd.svg). The diagram shows the full P0 target.
+- `user`
+- `trip`
+- `trip_member`
+- `trip_invitation`
+- `itinerary_day`
+- `activity`
+- `proposal`
+- `proposal_vote`
+
+Committed migrations implement these models and their database relationships.
+
+Trip creation includes Owner membership and generated itinerary days. Invitation acceptance creates Membership. Proposal adoption creates a linked Activity, and deletion of that Activity reopens the Proposal.
+
+Database constraints and transaction behavior are covered by tests in `backend/test/database/`.
+
+See `backend/prisma/schema.prisma` and `backend/prisma/migrations/` for the current implementation.
+
+[View the SVG diagram](p0-database-erd.svg).
 
 ## Sources
 

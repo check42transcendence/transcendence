@@ -1,20 +1,19 @@
 # Browser E2E Tests
 
 Playwright runs Chromium against the real frontend, backend, and PostgreSQL.
+
+## Test Coverage
+
 - `auth.spec.ts`: registration, login, session restoration, logout, and protected-route redirects.
-
-- `membership.spec.ts`: two independent users complete the Owner invitation,
-  Pending inbox, Accept, Workspace access, Leave, and access revocation journey.
-
-- `trips.spec.ts`: login, Trip creation, Owner/Days display, Workspace refresh,
-  deletion cancellation, confirmed deletion, and the updated Home list after refresh.
-
+- `trips.spec.ts`: Trip creation, Owner role, generated Days, persistence, and Trip deletion.
+- `membership.spec.ts`: invitations, acceptance, Workspace access, leaving, and access revocation.
+- `activities.spec.ts`: Activity creation, editing, deletion, realtime synchronization, and stale-version conflict handling.
+- `adoption.spec.ts`: Proposal creation, voting, majority calculation, adoption, reopening, membership changes, re-adoption, and realtime synchronization.
 - `validation.spec.ts`: invalid Auth requests through the API.
 
-Keep browser tests focused on core user journeys. Detailed validation, membership
-transaction edge cases and permissions, atomic Trip creation, and database cleanup
-are covered by frontend and backend Vitest tests. Activity cleanup must be verified
-when that model is integrated.
+Browser tests focus on integrated user journeys. Detailed validation, database constraints, transaction behavior, and permission checks are covered by frontend and backend tests.
+
+For the product-wide manual acceptance process, see #103.
 
 ## Run locally
 
