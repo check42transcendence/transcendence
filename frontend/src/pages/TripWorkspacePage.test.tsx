@@ -20,6 +20,10 @@ import type {
 import { TripWorkspacePage } from './TripWorkspacePage'
 import { HomePage } from './HomePage'
 import { CurrentPath } from '../test-utils/CurrentPath'
+import { ItineraryPage } from './workspace/ItineraryPage'
+import { ProposalPage } from './workspace/ProposalPage'
+import { MembersPage } from './workspace/MembersPage'
+import { TripDetailsPage } from './workspace/TripDetailsPage'
 
 vi.mock('../realtime/socket', async () => {
     const { createFakeRealtimeSocketModule } =
@@ -56,6 +60,7 @@ const days: ItineraryDay[] = [
 
 const tripPath = `/api/trips/${trip.id}`
 const workspacePath = `/trips/${trip.id}`
+const detailsPath = `${workspacePath}/details`
 
 // Remember dialog methods so the test environment can be restored.
 const originalDialogMethods = {
@@ -172,11 +177,20 @@ function mockWorkspaceRequests(
 }
 
 // Enter through the real workspace route and keep Home available after deletion.
-function renderWorkspace() {
+function renderWorkspace(initialPath = workspacePath) {
     return render(
-        <MemoryRouter initialEntries={[workspacePath]}>
+        <MemoryRouter initialEntries={[initialPath]}>
             <Routes>
-                <Route path="/trips/:tripId" element={<TripWorkspacePage />} />
+                <Route
+                    path="/trips/:tripId"
+                    element={<TripWorkspacePage />}
+                >
+                    <Route index element={<ItineraryPage />} />
+                    <Route path="proposals" element={<ProposalPage />} />
+                    <Route path="members" element={<MembersPage />} />
+                    <Route path="details" element={<TripDetailsPage />} />
+                </Route>
+
                 <Route
                     path="/home"
                     element={
@@ -205,15 +219,27 @@ it('loads member details and days on direct entry and remount', async () => {
         within(screen.getByRole('main')).getByRole('status').textContent,
     ).toBe('Loading trip...')
     await screen.findByRole('heading', { name: trip.title })
-    expect(screen.getByText('Trip destination: Paris')).not.toBeNull()
-    expect(screen.getByText('Member')).not.toBeNull()
+
     expect(screen.getByText('Day 1')).not.toBeNull()
     expect(screen.getByText(days[0].date)).not.toBeNull()
+
+    fireEvent.click(
+        screen.getByRole('link', { name: 'Trip Details' }),
+    )
+
+    expect(await screen.findByText('Paris')).not.toBeNull()
+    expect(screen.getByText('Member')).not.toBeNull()
+
     expect(screen.queryByRole('button', { name: 'Delete trip' })).toBeNull()
-    // Verify the Proposal section is integrated into the Trip Workspace.
+
+    fireEvent.click(
+        screen.getByRole('link', { name: 'Proposals' }),
+    )
+
     expect(
         await screen.findByRole('heading', { name: 'Decisions' }),
     ).not.toBeNull()
+
     expect(await screen.findByText('No proposals yet')).not.toBeNull()
 
     view.unmount()
@@ -276,15 +302,19 @@ it('shows a loading error when the request fails', async () => {
 // Cancel confirmation without calling the delete endpoint.
 it('keeps the trip when the owner cancels deletion', async () => {
     const fakeFetch = mockWorkspaceRequests()
-    renderWorkspace()
+    renderWorkspace(detailsPath)
     const dialog = await openDeleteDialog()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByRole('heading', { name: trip.title })).not.toBeNull()
+    expect(
+        screen.getByRole('heading', {
+            name: trip.title,
+            level: 3,
+        })).not.toBeNull()
     expect(screen.getByLabelText('Current path').textContent).toBe(
-        workspacePath,
+        detailsPath,
     )
     expect(fakeFetch).not.toHaveBeenCalledWith(
         tripPath,
@@ -295,7 +325,7 @@ it('keeps the trip when the owner cancels deletion', async () => {
 // A successful deletion returns to the real Home page and reloads its list.
 it('returns home and reloads trips after confirmed deletion', async () => {
     const fakeFetch = mockWorkspaceRequests()
-    renderWorkspace()
+    renderWorkspace(detailsPath)
     const dialog = await openDeleteDialog()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete trip' }))
@@ -314,7 +344,7 @@ it('returns home and reloads trips after confirmed deletion', async () => {
 // Keep the workspace and dialog available for retry when deletion fails.
 it('preserves the workspace and allows retry when deletion fails', async () => {
     mockWorkspaceRequests('OWNER', 500)
-    renderWorkspace()
+    renderWorkspace(detailsPath)
     const dialog = await openDeleteDialog()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete trip' }))
@@ -326,9 +356,13 @@ it('preserves the workspace and allows retry when deletion fails', async () => {
     expect(screen.getByRole('dialog', { name: 'Delete this trip?' })).toBe(
         dialog,
     )
-    expect(screen.getByRole('heading', { name: trip.title })).not.toBeNull()
+    expect(
+        screen.getByRole('heading', {
+            name: trip.title,
+            level: 3,
+        })).not.toBeNull()
     expect(screen.getByLabelText('Current path').textContent).toBe(
-        workspacePath,
+        detailsPath,
     )
     expect(
         within(dialog)
@@ -446,6 +480,12 @@ it('adopts a Proposal and refreshes the itinerary', async () => {
     vi.stubGlobal('fetch', fakeFetch)
     renderWorkspace()
 
+    await screen.findByRole('heading', { name: 'Day 1' })
+
+    fireEvent.click(
+        screen.getByRole('link', { name: 'Proposals' }),
+    )
+
     await screen.findByText('Visit Louvre')
 
     fireEvent.click(screen.getByRole('button', { name: 'View details' }))
@@ -488,9 +528,16 @@ it('adopts a Proposal and refreshes the itinerary', async () => {
         expect(screen.getByText('Accepted')).not.toBeNull()
     })
 
-    const dayItem = screen
-        .getByRole('heading', { name: 'Day 1', level: 3 })
-        .closest('li')
+    fireEvent.click(
+        screen.getByRole('link', { name: 'Itinerary' }),
+    )
+
+    const dayHeading = await screen.findByRole('heading', {
+        name: 'Day 1',
+        level: 3,
+    })
+
+    const dayItem = dayHeading.closest('li')
 
     if (!dayItem) {
         throw new Error('Itinerary day not found')
@@ -551,6 +598,10 @@ it('adopts a Proposal and refreshes the itinerary', async () => {
             }),
         ).toBeNull()
     })
+
+    fireEvent.click(
+        screen.getByRole('link', { name: 'Proposals' }),
+    )
 
     // The Proposal is reloaded and becomes PENDING.
     await waitFor(() => {

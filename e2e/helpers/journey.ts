@@ -85,6 +85,7 @@ export async function inviteAndJoin(
     tripTitle: string,
     workspaceUrl: string,
 ): Promise<void> {
+    await ownerPage.getByRole('link', { name: 'Members', exact: true }).click()
     await ownerPage.getByRole('button', { name: 'Invite member' }).click()
 
     const inviteDialog = ownerPage.getByRole('dialog', { name: 'Invite a member' })
@@ -110,6 +111,7 @@ export async function inviteAndJoin(
         memberPage.getByRole('link', { name: tripTitle, exact: true }),
     ).toBeVisible()
 
+    await ownerPage.getByRole('link', { name: 'Itinerary', exact: true }).click()
     await memberPage.goto(workspaceUrl)
 }
 
