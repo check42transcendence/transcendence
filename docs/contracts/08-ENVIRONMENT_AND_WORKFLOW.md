@@ -337,7 +337,7 @@ compose.e2e.yml
 e2e/
 ```
 
-The isolated test stack starts PostgreSQL, runs migrations through its `migration` service, starts the backend and HTTPS frontend, and then executes the Playwright Chromium test runner. The current browser E2E coverage includes the Auth registration, login, session restoration, logout, and protected-route redirect flow.
+The isolated test stack starts PostgreSQL, runs migrations through its `migration` service, starts the backend and HTTPS frontend, and then executes the Playwright Chromium test runner. The current browser E2E coverage includes authentication, Trip management, Membership, Activity operations, realtime synchronization, Proposal voting and adoption, and API validation.
 
 On failure, CI uploads browser test failure records. The test containers and their database volume are cleaned up after the job.
 

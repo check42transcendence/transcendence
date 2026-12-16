@@ -7,55 +7,41 @@
 A collaborative travel planning platform for small groups who have
 already decided to travel together.
 
-The planned core features include trip workspaces, shared itineraries,
+The core features include trip workspaces, shared itineraries,
 proposals, voting, and real-time collaboration.
 
 ## Current Status
 
-Currently implemented:
+The integrated P0 application currently includes:
 
-- React/TypeScript frontend with Vite, Auth pages, and protected routing.
-- Home Trip list and creation form connected to the backend, with loading,
-  validation, and request-error feedback.
-- Trip Workspace with read-only details, membership role, generated Days, and
-  Owner-only deletion with confirmation and error feedback.
-- Membership UI for member lists, invitations, acceptance/rejection, and leaving,
-  verified with mocked requests; real backend integration is pending in #92.
-- Activity UI with day grouping, time ordering, creation, editing, deletion, and
-  version-conflict handling. MSW supports browser previews; real backend integration
-  is pending. See the [frontend guide](frontend/README.md#activity-api-preview).
-- Shared UI tokens and reusable form controls, cards, modals, tabs, and notifications using
-  Tailwind CSS v4, Inter, and Lucide. See the [frontend guide](frontend/README.md)
-  for component usage and styling conventions.
-- NestJS backend with a `GET /api/health` endpoint.
-- Auth APIs for registration, login, current-user lookup, and logout, using
-  PostgreSQL, bcrypt password hashing, and JWT authentication cookies.
-- PostgreSQL with persistent storage and Prisma database integration.
-- Trip, membership, itinerary-day, Proposal, and ProposalVote database models,
-  migrations, and constraint tests. Proposal creation, list, and detail APIs are
-  implemented; voting, adoption, and Proposal UI remain pending.
-- Authenticated Trip creation with automatic Owner/Days, plus member-scoped list,
-  detail, and Days APIs.
-- Owner-only Trip deletion, cleaning up memberships and Days while preserving users
-  and other Trips.
-- Docker Compose stack with service health checks and a non-root backend.
-- Nginx gateway with local HTTPS and HTTP-to-HTTPS redirection.
-- Playwright browser tests for Auth and the core Trip lifecycle in an isolated Docker stack.
-- GitHub Actions checks for the frontend, backend, Prisma, container stack,
-  and browser E2E tests.
+- Authentication: registration, login, session restoration, logout, and protected routes using JWT authentication cookies.
+- Trip management: trip creation, member-scoped trip lists, Workspace access, automatically generated itinerary days, and Owner-only deletion.
+- Membership: invitations by username or email, acceptance, rejection, re-invitation, member lists, and leaving a Trip.
+- Activities: creation, editing, deletion, chronological ordering, creator/editor attribution, and version-conflict handling.
+- Proposals: creation, voting, vote changes, strict majority calculation, manual adoption, and reopening after deletion of a linked Activity.
+- Realtime collaboration: authenticated Socket.IO connections, Trip subscriptions, Activity and Proposal synchronization, and reconnection handling.
+- PostgreSQL persistence, Prisma migrations, shared API types, and database constraints.
+- Docker Compose infrastructure with automatic migrations, health checks, and local HTTPS.
+- Automated frontend, backend, database, and Playwright browser tests.
 
-Auth connects the frontend, backend, and database. Registration does not
-log the user in; login sets a Secure, HttpOnly cookie. Logout clears the
-cookie without revoking issued JWTs.
-`/home` lists the current user's trips; `/trips/new` creates a Trip.
-`/trips/:tripId` loads Workspace details and Days directly from the backend.
-Activity UI has mocked-request tests; real backend integration is pending.
-Proposal UI and real-time collaboration are not implemented yet.
-See the [P0 database design](docs/database/p0-database-erd.md) for the target
-structure and current implementation status.
+P0 feature implementation is integrated. Final product-wide acceptance is tracked in #103.
 
-HTTPS currently uses a local self-signed certificate. Public deployment
-and publicly trusted certificates are not configured yet.
+### Guides
+
+- [Frontend development](frontend/README.md)
+- [Database design](docs/database/p0-database-erd.md)
+- [Database migrations and testing](docs/database/migration-and-testing-guide.md)
+- [Browser E2E tests](e2e/README.md)
+- [P0 Demo Guide](docs/demo/p0-demo-guide.md)
+- [Frozen P0 technical contracts](docs/contracts/README.md)
+
+### Known Limitations
+
+- HTTPS uses a locally generated self-signed certificate. Public deployment and publicly trusted certificates are not configured.
+- Registration does not automatically sign the user in.
+- Logout clears the authentication cookie without revoking previously issued JWTs.
+- Trip details are read-only after creation.
+- P1 features are outside the current P0 scope.
 
 ## Project Structure
 
@@ -72,6 +58,26 @@ and publicly trusted certificates are not configured yet.
 - `.github/workflows/ci.yml`: automated project checks.
 
 ## Containerized Application
+
+### Isolated environments
+
+For clean-checkout validation, use a unique Docker Compose project name to isolate containers, networks, and database volumes.
+
+Set the project name before running any Compose commands:
+
+```bash
+export COMPOSE_PROJECT_NAME=transcendence-104
+```
+
+Keep the same project name throughout startup, testing, and cleanup. Set it again when opening a new terminal.
+
+Separate project names do not change published ports. The standard application uses HTTP port `8080` by default and a fixed HTTPS port `8443`. Stop any conflicting stack before starting another one.
+
+To return to the default development project, run:
+
+```bash
+unset COMPOSE_PROJECT_NAME
+```
 
 ### Prerequisites
 
@@ -260,15 +266,18 @@ cd ..
 
 ```bash
 cd frontend
+npm ci
 npm run lint
 npm run build
 npm test
+cd ..
 ```
 
 ### Backend:
 
 ```bash
 cd backend
+npm ci
 export DATABASE_URL='postgresql://transcendence:validation_only@localhost:5432/transcendence'
 export JWT_SECRET='local-test-only-secret'
 npm run prisma:validate
@@ -309,7 +318,12 @@ a database whose name does not end with `_test`.
 Database tests may clear table data between tests, but they preserve the
 database schema and Prisma migration history.
 
+For database setup and detailed test instructions, see
+the [database migration and testing guide](docs/database/migration-and-testing-guide.md).
+
 ### Containerized stack:
+
+Run the following commands from the repository root.
 
 Generate the local certificate first using the setup instructions above.
 
@@ -327,9 +341,10 @@ Expect HTTP `308` with an HTTPS redirect, followed by HTTPS `200` and
 
 ### Browser E2E tests
 
-Playwright verifies Auth and the Trip lifecycle: creation, Workspace refresh,
-and confirmed deletion with an updated Home list. Tests use a separate database. See the
-[E2E guide](e2e/README.md) for Docker commands, failure records, and cleanup.
+Playwright validates authentication, Trip management, Membership, Activity operations, realtime synchronization, Proposal voting and adoption, and API validation against the integrated application.
+
+Tests use an isolated Docker stack and a dedicated test database. See the
+[E2E guide](e2e/README.md) for commands, failure records, and cleanup.
 
 ## Continuous Integration
 
@@ -343,8 +358,8 @@ GitHub Actions runs the following jobs for pull requests targeting
   and end-to-end tests.
 - `Container checks`: temporary certificate generation, Compose validation,
   image builds, health checks, HTTP redirection, and HTTPS page/API checks.
-- `Browser E2E checks`: isolated test stack, automatic migrations, Chromium
-  Auth and Trip tests, failure trace upload, and test environment cleanup.
+- `Browser E2E checks`: isolated test stack, automatic migrations,
+  Playwright Chromium tests, failure trace upload, and test environment cleanup.
 
 ## Resources
 
