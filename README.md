@@ -59,9 +59,25 @@ P0 feature implementation is integrated. Final product-wide acceptance is tracke
 
 ## Containerized Application
 
-For clean-checkout validation, use a unique Compose project name, such as `docker compose -p transcendence-104 up --build --detach --wait`.
+### Isolated environments
 
-Use the same project name for all subsequent Compose commands to avoid modifying or removing an existing development environment.
+For clean-checkout validation, use a unique Docker Compose project name to isolate containers, networks, and database volumes.
+
+Set the project name before running any Compose commands:
+
+```bash
+export COMPOSE_PROJECT_NAME=transcendence-104
+```
+
+Keep the same project name throughout startup, testing, and cleanup. Set it again when opening a new terminal.
+
+Separate project names do not change published ports. The standard application uses HTTP port `8080` by default and a fixed HTTPS port `8443`. Stop any conflicting stack before starting another one.
+
+To return to the default development project, run:
+
+```bash
+unset COMPOSE_PROJECT_NAME
+```
 
 ### Prerequisites
 
