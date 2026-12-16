@@ -105,10 +105,12 @@ then explicitly discard the draft and use the latest version before editing agai
 `src/api/activities.ts` uses shared types from `shared/src/api/activities.types.ts`.
 Reads and saves expect `{ activities: [...] }` or `{ activity: ... }`.
 Deletion returns `200` with `deletedActivityId` and `reopenedProposalId`.
-Refreshing the Proposal area after reopening is left to the Proposal UI integration.
 
-Frontend behavior is covered by mocked-request tests. Real Activity backend
-integration and realtime updates remain pending.
+Activity operations are integrated with the real backend and Socket.IO synchronization.
+
+Deleting a Proposal-sourced Activity also reopens its linked Proposal. The frontend synchronizes the affected itinerary and Proposal state.
+
+Frontend component tests and browser E2E tests cover Activity operations, realtime updates, and version conflicts.
 
 ## Membership
 
@@ -127,8 +129,19 @@ show a refresh option, and pending invitations do not grant Workspace access.
 `{ invitations: [...] }`. Invitation creation and decision success bodies are not
 read; leave expects `204`.
 
-These flows have mocked-request tests. Real backend integration and confirmation
-of response shapes remain pending for #92.
+Membership flows are integrated with the real backend. Frontend component tests and browser E2E tests cover invitations, membership access, and leaving a Trip.
+
+## Proposals and Adoption
+
+`src/components/proposals/ProposalSection.tsx` provides Proposal creation, listing, details, voting, and adoption controls.
+
+`src/components/proposals/AdoptionDialog.tsx` collects itinerary scheduling information before adopting a Proposal.
+
+Adoption requires a strict majority of current Trip participants and creates one linked Activity. Deleting that Activity reopens the Proposal while preserving existing votes.
+
+Proposal and Activity changes are synchronized through the shared realtime infrastructure.
+
+Frontend component tests and browser E2E tests cover voting, adoption, reopening, majority changes, and realtime synchronization.
 
 ## Authentication
 
