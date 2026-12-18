@@ -142,6 +142,7 @@ test('completes the membership invitation and leave journey', async ({
         const workspaceUrl = ownerPage.url()
 
         // Owner invites the second registered user.
+        await ownerPage.getByRole('link', { name: 'Members', exact: true }).click()
         await ownerPage.getByRole('button', {
             name: 'Invite member',
             exact: true,
@@ -238,6 +239,7 @@ test('completes the membership invitation and leave journey', async ({
             }),
         ).toBeVisible()
 
+        await memberPage.getByRole('link', { name: 'Members', exact: true }).click()
         await expect(
             memberPage.getByRole('heading', {
                 name: 'Members',
@@ -289,8 +291,11 @@ test('completes the membership invitation and leave journey', async ({
             ),
         ).toBeVisible()
 
-        // The Owner still has access, but the departed Member is gone.
+        // Wait for the refreshed list before checking the departed member is gone.
         await ownerPage.reload()
+        await expect(ownerPage.getByRole('listitem').getByText(ownerUsername, {
+            exact: true,
+        })).toBeVisible()
 
         await expect(
             ownerPage.getByText(memberUsername, {

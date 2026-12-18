@@ -119,18 +119,18 @@ export function ProposalSection({
             setAdoptionTarget((current) =>
                 current
                     ? (latest.find((proposal) => proposal.id === current.id) ??
-                      null)
+                        null)
                     : null,
             )
 
             // Remove stale Adoption success feedback after Reopen.
             setAdoptedActivity((current) =>
                 current &&
-                latest.some(
-                    (proposal) =>
-                        proposal.id === current.proposalId &&
-                        proposal.status === 'ACCEPTED',
-                )
+                    latest.some(
+                        (proposal) =>
+                            proposal.id === current.proposalId &&
+                            proposal.status === 'ACCEPTED',
+                    )
                     ? current
                     : null,
             )
@@ -476,7 +476,7 @@ export function ProposalSection({
     }
 
     return (
-        <section className="mt-6 space-y-4">
+        <section>
             <div>
                 <h2 className="text-section-title font-medium">
                     {t('proposals.decisions.title')}
@@ -720,16 +720,16 @@ export function ProposalSection({
                             {detail.currentUserDecision === 'AGREE'
                                 ? t('proposals.votes.agree')
                                 : detail.currentUserDecision === 'REJECT'
-                                  ? t('proposals.votes.reject')
-                                  : t('proposals.votes.notVoted')}
+                                    ? t('proposals.votes.reject')
+                                    : t('proposals.votes.notVoted')}
                         </p>
 
                         <p className="text-small text-muted">
                             {detail.status === 'ACCEPTED'
                                 ? t('proposals.vote.closed')
                                 : detail.voteSummary.canAdopt
-                                  ? t('proposals.vote.majorityReached')
-                                  : t('proposals.vote.majorityPending')}
+                                    ? t('proposals.vote.majorityReached')
+                                    : t('proposals.vote.majorityPending')}
                         </p>
 
                         <div className="space-y-2">

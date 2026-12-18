@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
-import { Link, useParams, useNavigate } from 'react-router'
+import { useParams, Outlet } from 'react-router'
 import { ApiError } from '../lib/http/api-error'
-import { getTrip, getTripDays, deleteTrip } from '../api/trips'
+import { getTrip, getTripDays } from '../api/trips'
 import type {
     TripDetail,
     ItineraryDay,
@@ -9,15 +9,11 @@ import type {
     RealtimeEnvelope,
 } from '@tripcollab/shared'
 import { PageContainer } from '../components/layout/PageContainer'
-import { Card } from '../components/ui/Card'
-import { Button } from '../components/ui/Button'
-import { Modal } from '../components/ui/Modal'
-import { TripMembersSection } from '../components/trips/TripMembersSection'
-import { TripItinerarySection } from '../components/trips/TripItinerarySection'
 import { t } from '../shared/i18n/translation'
-import { ProposalSection } from '../components/proposals/ProposalSection'
 import { useTripRealtime } from '../realtime'
 import type { TripSubscriptionStatus } from '../realtime'
+import { WorkspaceSidebar } from '../components/layout/WorkspaceSidebar'
+import type { WorkspaceContext } from '../hooks/useWorkspaceContext'
 
 // Log incoming Activity events during development.
 function logRealtimeEvent(
@@ -40,7 +36,6 @@ function logRealtimeStatus(status: TripSubscriptionStatus): void {
 export function TripWorkspacePage() {
     const params = useParams()
     const tripId = params.tripId
-    const navigate = useNavigate()
 
     // Subscribe to realtime events for the current Trip.
     useTripRealtime(tripId, {
@@ -56,12 +51,10 @@ export function TripWorkspacePage() {
     // Pass fixed days to the itinerary section; activities load separately.
     const [days, setDays] = useState<ItineraryDay[]>([])
 
-    const [deleteOpen, setDeleteOpen] = useState(false)
-    const [deleteLoading, setDeleteLoading] = useState(false)
-    const [deleteError, setDeleteError] = useState('')
     // Refresh the itinerary after a successful Proposal adoption.
     const [activityRefreshVersion, setActivityRefreshVersion] = useState(0)
     const [proposalRefreshVersion, setProposalRefreshVersion] = useState(0)
+
     // Load trip details and fixed days when the route's trip ID changes.
     useEffect(() => {
         let active = true
@@ -71,8 +64,6 @@ export function TripWorkspacePage() {
             setTripError('')
             setTrip(null)
             setDays([])
-            setDeleteOpen(false)
-            setDeleteError('')
 
             try {
                 if (!tripId) {
@@ -111,174 +102,36 @@ export function TripWorkspacePage() {
         }
     }, [tripId])
 
-    // Return home only after the backend confirms successful deletion.
-    async function handleDeleteTrip(): Promise<void> {
-        if (!trip || trip.currentUserRole !== 'OWNER' || deleteLoading) {
-            return
-        }
-
-        setDeleteLoading(true)
-        setDeleteError('')
-
-        try {
-            await deleteTrip(trip.id)
-            navigate('/home', { replace: true })
-        } catch {
-            setDeleteError(t('trips.workspace.delete.error'))
-        } finally {
-            setDeleteLoading(false)
-        }
-    }
-
-    // Keep the confirmation open while deletion is in progress.
-    function closeDeleteDialog(): void {
-        if (deleteLoading) return
-
-        setDeleteOpen(false)
-        setDeleteError('')
-    }
-
     return (
         <PageContainer>
-            <h1>{t('trips.workspace.title')}</h1>
+            <h1 className="sr-only">
+                {t('trips.workspace.title')}
+            </h1>
 
-            <Link
-                to="/home"
-                className="tc-focus mt-3 inline-block text-link underline"
-            >
-                {t('trips.shared.actions.backToHome')}
-            </Link>
+            <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+                <WorkspaceSidebar trip={tripLoading || tripError ? null : trip} />
+
+                <div className="min-w-0">
+                    {!tripLoading && !tripError && trip && (
+                        <Outlet context={{
+                            trip,
+                            days,
+                            activityRefreshVersion,
+                            proposalRefreshVersion,
+                            onAccessLost: () =>
+                                setTripError(t('trips.workspace.unavailable')),
+                            onProposalReopened: () =>
+                                setProposalRefreshVersion((version) => version + 1),
+                            onAdopted: () =>
+                                setActivityRefreshVersion((version) => version + 1),
+                        } satisfies WorkspaceContext}
+                        />
+                    )}
+                </div>
+            </div>
 
             {tripLoading && <p role="status">{t('trips.workspace.loading')}</p>}
-
             {!tripLoading && tripError && <p role="alert">{tripError}</p>}
-
-            {!tripLoading && !tripError && trip && (
-                <Card className="mt-6 space-y-3 wrap-break-word">
-                    <h2 className="text-card-title font-medium">
-                        {trip.title}
-                    </h2>
-
-                    <p>
-                        {t('trips.shared.fields.destination')}:{' '}
-                        {trip.destination}
-                    </p>
-
-                    <p>
-                        {t('trips.shared.fields.startDate')}: {trip.startDate}
-                    </p>
-
-                    <p>
-                        {t('trips.shared.fields.endDate')}: {trip.endDate}
-                    </p>
-
-                    <p>
-                        {trip.currentUserRole === 'OWNER'
-                            ? t('trips.shared.roles.owner')
-                            : t('trips.shared.roles.member')}
-                    </p>
-                    {trip.description && (
-                        <p className="whitespace-pre-wrap">
-                            {trip.description}
-                        </p>
-                    )}
-                    {trip.currentUserRole === 'OWNER' && (
-                        <>
-                            <Button
-                                type="button"
-                                variant="danger"
-                                onClick={() => setDeleteOpen(true)}
-                            >
-                                {t('trips.workspace.delete.action')}
-                            </Button>
-
-                            <Modal
-                                open={deleteOpen}
-                                onClose={closeDeleteDialog}
-                                title={t('trips.workspace.delete.title')}
-                                footer={
-                                    <>
-                                        <Button
-                                            type="button"
-                                            variant="secondary"
-                                            disabled={deleteLoading}
-                                            onClick={closeDeleteDialog}
-                                        >
-                                            {t('common.actions.cancel')}
-                                        </Button>
-
-                                        <Button
-                                            type="button"
-                                            variant="danger"
-                                            isLoading={deleteLoading}
-                                            onClick={handleDeleteTrip}
-                                        >
-                                            {deleteLoading
-                                                ? t(
-                                                      'trips.workspace.delete.pending',
-                                                  )
-                                                : t(
-                                                      'trips.workspace.delete.action',
-                                                  )}
-                                        </Button>
-                                    </>
-                                }
-                            >
-                                <p>{t('trips.workspace.delete.description')}</p>
-
-                                {deleteError && (
-                                    <p
-                                        role="alert"
-                                        className="mt-3 text-danger"
-                                    >
-                                        {deleteError}
-                                    </p>
-                                )}
-                            </Modal>
-                        </>
-                    )}
-                </Card>
-            )}
-
-            {/* Itinerary and Activities */}
-            {!tripLoading && !tripError && trip && (
-                <TripItinerarySection
-                    key={`itinerary-${trip.id}`}
-                    tripId={trip.id}
-                    days={days}
-                    refreshVersion={activityRefreshVersion}
-                    onAccessLost={() =>
-                        setTripError(t('trips.workspace.unavailable'))
-                    }
-                    onProposalReopened={() =>
-                        setProposalRefreshVersion((version) => version + 1)
-                    }
-                />
-            )}
-
-            {/* Proposal */}
-            {!tripLoading && !tripError && trip && (
-                <ProposalSection
-                    key={trip.id}
-                    tripId={trip.id}
-                    adoptionEnabled
-                    refreshVersion={proposalRefreshVersion}
-                    onAdopted={() =>
-                        setActivityRefreshVersion((version) => version + 1)
-                    }
-                    onAccessLost={() =>
-                        setTripError(t('trips.workspace.unavailable'))
-                    }
-                />
-            )}
-
-            {/* Members */}
-            {!tripLoading && !tripError && trip && (
-                <TripMembersSection
-                    tripId={trip.id}
-                    currentUserRole={trip.currentUserRole}
-                />
-            )}
         </PageContainer>
     )
 }

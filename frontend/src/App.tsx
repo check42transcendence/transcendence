@@ -6,6 +6,10 @@ import { HomePage } from './pages/HomePage'
 import { CreateTripPage } from './pages/CreateTripPage'
 import { TripWorkspacePage } from './pages/TripWorkspacePage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { ItineraryPage } from './pages/workspace/ItineraryPage'
+import { ProposalPage } from './pages/workspace/ProposalPage'
+import { MembersPage } from './pages/workspace/MembersPage'
+import { TripDetailsPage } from './pages/workspace/TripDetailsPage'
 import { AuthContext } from './contexts/AuthContext'
 import { register, login, getMe, logout } from './api/auth'
 import type { RegisterInput, LoginInput, CurrentUser } from '@tripcollab/shared'
@@ -233,7 +237,13 @@ function App() {
                             <Navigate to="/login" replace />
                         )
                     }
-                />
+                >
+                    <Route index element={<ItineraryPage />} />
+                    <Route path="itinerary" element={<Navigate to=".." replace />} />
+                    <Route path="proposals" element={<ProposalPage />} />
+                    <Route path="members" element={<MembersPage />} />
+                    <Route path="details" element={<TripDetailsPage />} />
+                </Route>
 
                 <Route path="*" element={<NotFoundPage />} />
             </Routes>

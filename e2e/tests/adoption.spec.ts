@@ -188,6 +188,7 @@ test("validates the complete Proposal lifecycle across Trip members", async ({
 
     if (!tripId) throw new Error("Missing Trip ID");
 
+    await ownerPage.getByRole("link", { name: "Members", exact: true }).click();
     // Invite the second user.
     await ownerPage
       .getByRole("button", {
@@ -244,7 +245,17 @@ test("validates the complete Proposal lifecycle across Trip members", async ({
       }),
     ).toBeVisible();
 
+    await ownerPage.getByRole("link", { name: "Proposals", exact: true }).click();
     await memberPage.goto(workspaceUrl);
+
+    // Keep the itinerary mounted while the member votes in the Proposals tab.
+    const memberItinerary = await memberContext.newPage();
+    await memberItinerary.goto(workspaceUrl);
+    const memberDay = memberItinerary
+      .getByRole("heading", { name: "Day 1", exact: true })
+      .locator("xpath=ancestor::li[1]");
+    await expect(memberDay).toBeVisible();
+    await memberPage.getByRole("link", { name: "Proposals", exact: true }).click();
 
     await expect(
       memberPage.getByText("No proposals yet", {
@@ -401,6 +412,7 @@ test("validates the complete Proposal lifecycle across Trip members", async ({
     ).toBeVisible();
 
     // The adopted Activity appears in Day 1 without reload.
+    await ownerPage.getByRole("link", { name: "Itinerary", exact: true }).click();
     const dayOne = ownerPage
       .getByRole("heading", {
         name: "Day 1",
@@ -415,15 +427,7 @@ test("validates the complete Proposal lifecycle across Trip members", async ({
       }),
     ).toBeVisible();
 
-    // Verify persistence after reloading the Workspace.
-
-    // The other member receives the adopted Activity.
-    const memberDay = memberPage
-      .getByRole("heading", {
-        name: "Day 1",
-        exact: true,
-      })
-      .locator("xpath=ancestor::li[1]");
+    // The member receives the adopted Activity without navigating or reloading.
 
     await expect(
       memberDay.getByRole("heading", {
@@ -471,6 +475,7 @@ test("validates the complete Proposal lifecycle across Trip members", async ({
       }),
     ).toBeVisible();
 
+    await ownerPage.getByRole("link", { name: "Proposals", exact: true }).click();
     const proposalSection = ownerPage
       .getByRole("heading", {
         name: "Proposals",
@@ -552,6 +557,7 @@ test("validates the complete Proposal lifecycle across Trip members", async ({
     await expect(acceptedDetail).not.toBeVisible();
 
     // Find the adopted Activity inside Day 1.
+    await ownerPage.getByRole("link", { name: "Itinerary", exact: true }).click();
     const activityItem = persistedDay
       .getByRole("heading", {
         name: proposalTitle,
@@ -589,6 +595,7 @@ test("validates the complete Proposal lifecycle across Trip members", async ({
       }),
     ).toHaveCount(0);
 
+    await ownerPage.getByRole("link", { name: "Proposals", exact: true }).click();
     // The Proposal list refreshes to PENDING.
     await expect(
       proposalSection.getByText("Pending", {
@@ -814,6 +821,8 @@ test("validates the complete Proposal lifecycle across Trip members", async ({
 
     await expect(memberReopenedDetail).not.toBeVisible();
 
+    await memberItinerary.close();
+    await memberPage.getByRole("link", { name: "Members", exact: true }).click();
     // Leave the Trip through the real membership UI.
     await memberPage
       .getByRole("button", {
@@ -934,6 +943,7 @@ test("validates the complete Proposal lifecycle across Trip members", async ({
       ownerPage.getByText(`Adopted activity: ${proposalTitle}`),
     ).toBeVisible();
 
+    await ownerPage.getByRole("link", { name: "Itinerary", exact: true }).click();
     // Verify the new Activity appears exactly once in the itinerary.
     await expect(
       ownerPage
