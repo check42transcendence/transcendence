@@ -34,17 +34,17 @@ export type {
 } from './api/membership.types.js'
 
 export type {
-    ProposalStatus,
-    VoteDecision,
-    SharedVoteSummary,
-    SharedProposal,
-    Proposal,
-    CreateProposalRequest,
+	ProposalStatus,
+	VoteDecision,
+	SharedVoteSummary,
+	SharedProposal,
+	Proposal,
+	CreateProposalRequest,
 	VoteRequest,
 	AdoptProposalRequest,
-    AdoptProposalResult,
-    ProposalListResponse,
-    ProposalResponse,
+	AdoptProposalResult,
+	ProposalListResponse,
+	ProposalResponse,
 } from './api/proposals.types.js'
 
 
@@ -59,22 +59,29 @@ export type {
 
 
 export type {
-  UUID,
-  ISODateTime,
-  RealtimeEnvelope,
-  TripSubscriptionPayload,
-  SubscriptionAck,
-  RealtimeEventName,
-  ActivityRealtimeEventData,
-  ActivityRealtimeEventName,
-  ActivityRealtimePayload,
-  ActivityServerToClientEvents,
-  ProposalCreatedEventData,
-  ProposalVoteUpdatedEventData,
-  ProposalAdoptedEventData,
-  ProposalReopenedEventData,
-  ProposalRealtimeEventData,
-  ProposalRealtimeEventName,
-  ProposalRealtimePayload,
-  ProposalServerToClientEvents,
+	UUID,
+	ISODateTime,
+	RealtimeEnvelope,
+	TripSubscriptionPayload,
+	SubscriptionAck,
+	RealtimeEventName,
+	ActivityRealtimeEventData,
+	ActivityRealtimeEventName,
+	ActivityRealtimePayload,
+	ActivityServerToClientEvents,
+	ProposalCreatedEventData,
+	ProposalVoteUpdatedEventData,
+	ProposalAdoptedEventData,
+	ProposalReopenedEventData,
+	ProposalRealtimeEventData,
+	ProposalRealtimeEventName,
+	ProposalRealtimePayload,
+	ProposalServerToClientEvents,
 } from './realtime/realtime.types.js';
+
+export type {
+	ChatMessage,
+	CreateMessageRequest,
+	CreateMessageResponse,
+	GetMessagesResponse,
+} from './api/chat.types.js'

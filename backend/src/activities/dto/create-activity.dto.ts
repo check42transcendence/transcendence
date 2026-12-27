@@ -11,7 +11,7 @@ export class CreateActivityDto implements CreateActivityRequest {
 
   @Matches(HH_MM) startTime!: string;
 
-  @IsOptional()  @Matches(HH_MM) endTime?: string | null;
+  @IsOptional() @Matches(HH_MM) endTime?: string | null;
   @IsOptional() @IsString() @MaxLength(255) location?: string | null;
   @IsOptional() @IsString() description?: string | null;
 }
