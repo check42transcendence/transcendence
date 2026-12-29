@@ -13,6 +13,7 @@ import { ProposalsService } from './proposals.service.js';
 import { CreateProposalDto } from './dto/create-proposal.dto.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { VoteProposalDto } from './dto/vote-proposal.dto.js';
+import { AdoptProposalDto } from './dto/adopt-proposal.dto.js';
 
 @Controller('trips/:tripId/proposals')
 export class ProposalsController {
@@ -46,6 +47,23 @@ export class ProposalsController {
       input,
     );
   }
+
+  // Adopt a Proposal and create its linked Activity atomically.
+  @Post(':proposalId/adopt')
+  adopt(
+    @CurrentUser() user: { sub: string },
+    @Param('tripId', new ParseUUIDPipe()) tripId: string,
+    @Param('proposalId', new ParseUUIDPipe()) proposalId: string,
+    @Body() input: AdoptProposalDto,
+  ) {
+    return this.proposalsService.adopt(
+      user.sub,
+      tripId,
+      proposalId,
+      input,
+    );
+  }
+
   // List proposals in a trip.
   @Get()
   findAll(

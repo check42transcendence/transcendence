@@ -47,8 +47,17 @@ test('completes the authentication flow', async ({ page }) => {
     page.getByText(username, { exact: true }),
   ).toBeVisible()
 
-  // Signs out and returns to login.
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  // Open the user dropdown.
+  await page.getByRole('button', {
+    name: username,
+    exact: true,
+  }).click()
+
+  // Sign out and return to login.
+  await page.getByRole('button', {
+    name: 'Sign out',
+    exact: true,
+  }).click()
 
   await expect(page).toHaveURL(/\/login$/)
   await expect(

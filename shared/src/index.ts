@@ -41,6 +41,8 @@ export type {
     Proposal,
     CreateProposalRequest,
 	VoteRequest,
+	AdoptProposalRequest,
+    AdoptProposalResult,
     ProposalListResponse,
     ProposalResponse,
 } from './api/proposals.types.js'
@@ -67,4 +69,12 @@ export type {
   ActivityRealtimeEventName,
   ActivityRealtimePayload,
   ActivityServerToClientEvents,
+  ProposalCreatedEventData,
+  ProposalVoteUpdatedEventData,
+  ProposalAdoptedEventData,
+  ProposalReopenedEventData,
+  ProposalRealtimeEventData,
+  ProposalRealtimeEventName,
+  ProposalRealtimePayload,
+  ProposalServerToClientEvents,
 } from './realtime/realtime.types.js';

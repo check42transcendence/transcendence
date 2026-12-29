@@ -25,9 +25,9 @@ function mockHomeRequests(trips: TripSummary[] = [], tripsStatus = 200) {
         if (url === '/api/trips') {
             return tripsStatus === 200
                 ? new Response(JSON.stringify({ trips }), {
-                      status: 200,
-                      headers: { 'Content-Type': 'application/json' },
-                  })
+                    status: 200,
+                    headers: { 'Content-Type': 'application/json' },
+                })
                 : new Response(null, { status: tripsStatus })
         }
         throw new Error(`Unexpected test request: ${url}`)
@@ -52,11 +52,7 @@ it('displays trips and navigates to the selected workspace', async () => {
 
     render(
         <MemoryRouter initialEntries={['/home']}>
-            <HomePage
-                username="test-user"
-                onLogout={vi.fn().mockResolvedValue(undefined)}
-                logoutError=""
-            />
+            <HomePage />
             <CurrentPath />
         </MemoryRouter>,
     )
@@ -82,11 +78,7 @@ it('shows an empty state when there are no trips', async () => {
 
     render(
         <MemoryRouter initialEntries={['/home']}>
-            <HomePage
-                username="test-user"
-                onLogout={vi.fn().mockResolvedValue(undefined)}
-                logoutError=""
-            />
+            <HomePage />
         </MemoryRouter>,
     )
 
@@ -107,11 +99,7 @@ it('shows an error when loading trips fails', async () => {
 
     render(
         <MemoryRouter initialEntries={['/home']}>
-            <HomePage
-                username="test-user"
-                onLogout={vi.fn().mockResolvedValue(undefined)}
-                logoutError=""
-            />
+            <HomePage />
         </MemoryRouter>,
     )
 

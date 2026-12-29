@@ -147,11 +147,7 @@ function renderMembers(role: MembershipRole = 'MEMBER') {
                 <Route
                     path="/home"
                     element={
-                        <HomePage
-                            username="trip-member"
-                            onLogout={vi.fn().mockResolvedValue(undefined)}
-                            logoutError=""
-                        />
+                        <HomePage />
                     }
                 />
             </Routes>

@@ -20,6 +20,12 @@ import { TripItinerarySection } from './TripItinerarySection'
 const tripId = 'test-trip-id'
 const activitiesPath = `/api/trips/${tripId}/activities`
 
+vi.mock('../../realtime/socket', async () =>
+    (
+        await import('../../test-utils/fake_realtime_socket')
+    ).createFakeRealtimeSocketModule(),
+)
+
 // Fixed days supplied by the Workspace page.
 const days: ItineraryDay[] = [
     { id: 'day-1', tripId, dayNumber: 1, date: '2026-11-05' },
@@ -379,9 +385,9 @@ it('keeps the create draft after failure and allows retry', async () => {
         ...draft,
     })
     await waitFor(() => {
-    expect(screen.queryByRole('dialog')).toBeNull()
+        expect(screen.queryByRole('dialog')).toBeNull()
     })
-    })
+})
 
 // Send the loaded version and move the saved activity to its new day.
 it('updates an activity using its original version', async () => {
@@ -539,7 +545,11 @@ it('preserves a conflicting draft until the user chooses the latest version', as
         location: latestActivity.location,
         description: latestActivity.description,
     })
-    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => {
+        expect(
+            screen.queryByRole('dialog', { name: 'Edit activity' }),
+        ).toBeNull()
+    })
 })
 
 // Cancel without a request, then confirm deletion and remove the activity.

@@ -56,18 +56,6 @@ test('completes the trip flow', async ({ page }) => {
         page.getByRole('heading', { name: 'Paris weekend', exact: true }),
     ).toBeVisible()
 
-    // Shows the owner role and both generated itinerary days.
-    const tripDetailsCard = page
-        .getByRole('heading', {
-            name: 'Paris weekend',
-            exact: true,
-        })
-        .locator('..')
-
-    await expect(
-        tripDetailsCard.getByText('Owner', { exact: true }),
-    ).toBeVisible()
-
     await expect(
         page.getByRole('heading', { name: 'Itinerary days', exact: true }),
     ).toBeVisible()
@@ -89,12 +77,22 @@ test('completes the trip flow', async ({ page }) => {
         page.getByRole('heading', { name: 'Paris weekend', exact: true }),
     ).toBeVisible()
 
-    await expect(
-        tripDetailsCard.getByText('Owner', { exact: true }),
-    ).toBeVisible()
-
     await expect(page.getByText('Day 1', { exact: true })).toBeVisible()
     await expect(page.getByText('Day 2', { exact: true })).toBeVisible()
+
+    // Open Trip Details and verify the owner role.
+    await page.getByRole('link', {
+        name: 'Trip Details',
+        exact: true,
+    }).click()
+
+    const detailsUrl = `${workspaceUrl}/details`
+
+    await expect(page).toHaveURL(detailsUrl)
+
+    await expect(
+        page.getByText('Owner', { exact: true }),
+    ).toBeVisible()
 
     // Cancels deletion and keeps the trip visible.
     await page.getByRole('button', {
@@ -115,10 +113,14 @@ test('completes the trip flow', async ({ page }) => {
     }).click()
 
     await expect(deleteDialog).not.toBeVisible()
-    await expect(page).toHaveURL(workspaceUrl)
+    await expect(page).toHaveURL(detailsUrl)
 
     await expect(
-        page.getByRole('heading', { name: 'Paris weekend', exact: true }),
+        page.getByRole('heading', {
+            name: 'Paris weekend',
+            level: 3,
+            exact: true,
+        }),
     ).toBeVisible()
 
     // Confirms deletion and returns to the updated trip list.

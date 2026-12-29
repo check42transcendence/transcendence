@@ -6,12 +6,22 @@ import { HomePage } from './pages/HomePage'
 import { CreateTripPage } from './pages/CreateTripPage'
 import { TripWorkspacePage } from './pages/TripWorkspacePage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { ItineraryPage } from './pages/workspace/ItineraryPage'
+import { ProposalPage } from './pages/workspace/ProposalPage'
+import { MembersPage } from './pages/workspace/MembersPage'
+import { TripDetailsPage } from './pages/workspace/TripDetailsPage'
+import { AuthContext } from './contexts/AuthContext'
 import { register, login, getMe, logout } from './api/auth'
-
 import type { RegisterInput, LoginInput, CurrentUser } from '@tripcollab/shared'
-
 import { ApiError } from './lib/http/api-error'
 import { t } from './shared/i18n/translation'
+import {
+    connectRealtime,
+    disconnectRealtime,
+    tripRealtime,
+    installSessionGuard,
+    getRealtimeSocket,
+} from './realtime'
 
 function App() {
     const [loginLoading, setLoginLoading] = useState(false)
@@ -64,6 +74,24 @@ function App() {
         }
     }, [])
 
+    const currentUserId = currentUser?.id ?? null
+    useEffect(() => {
+        if (!currentUserId)
+            return
+        const removeGuard = installSessionGuard({
+            socket: getRealtimeSocket(),
+            verifySession: getMe,
+            onAuthLost: () => setCurrentUser(null),
+        })
+
+        connectRealtime()
+
+        return () => {
+            removeGuard()
+            tripRealtime.reset()
+            disconnectRealtime()
+        }
+    }, [currentUserId])
     // Registers a user and displays the result.
     async function handleRegister(input: RegisterInput): Promise<void> {
         setRegisterLoading(true)
@@ -137,75 +165,89 @@ function App() {
     }
 
     return (
-        <Routes>
-            <Route path="/" element={<Navigate to="/login" replace />} />
+        <AuthContext.Provider
+            value={
+                currentUser
+                    ? {
+                        username: currentUser.username,
+                        onLogout: handleLogout,
+                        logoutLoading,
+                        logoutError,
+                    }
+                    : null
+            }
+        >
+            <Routes>
+                <Route path="/" element={<Navigate to="/login" replace />} />
 
-            <Route
-                path="/login"
-                element={
-                    <LoginPage
-                        onSubmit={handleLogin}
-                        loading={loginLoading}
-                        error={loginError}
-                        onRegisterClick={() => navigate('/register')}
-                    />
-                }
-            />
-
-            <Route
-                path="/register"
-                element={
-                    <RegisterPage
-                        onSubmit={handleRegister}
-                        loading={registerLoading}
-                        error={registerError}
-                        success={registerSuccess}
-                        onLoginClick={() => navigate('/login')}
-                    />
-                }
-            />
-
-            <Route
-                path="/home"
-                element={
-                    currentUser ? (
-                        <HomePage
-                            username={currentUser.username}
-                            onLogout={handleLogout}
-                            logoutLoading={logoutLoading}
-                            logoutError={logoutError}
+                <Route
+                    path="/login"
+                    element={
+                        <LoginPage
+                            onSubmit={handleLogin}
+                            loading={loginLoading}
+                            error={loginError}
+                            onRegisterClick={() => navigate('/register')}
                         />
-                    ) : (
-                        <Navigate to="/login" replace />
-                    )
-                }
-            />
+                    }
+                />
 
-            {/* Allow only signed-in users to open trip creation. */}
-            <Route
-                path="/trips/new"
-                element={
-                    currentUser ? (
-                        <CreateTripPage />
-                    ) : (
-                        <Navigate to="/login" replace />
-                    )
-                }
-            />
+                <Route
+                    path="/register"
+                    element={
+                        <RegisterPage
+                            onSubmit={handleRegister}
+                            loading={registerLoading}
+                            error={registerError}
+                            success={registerSuccess}
+                            onLoginClick={() => navigate('/login')}
+                        />
+                    }
+                />
 
-            <Route
-                path="/trips/:tripId"
-                element={
-                    currentUser ? (
-                        <TripWorkspacePage />
-                    ) : (
-                        <Navigate to="/login" replace />
-                    )
-                }
-            />
+                <Route
+                    path="/home"
+                    element={
+                        currentUser ? (
+                            <HomePage />
+                        ) : (
+                            <Navigate to="/login" replace />
+                        )
+                    }
+                />
 
-            <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+                {/* Allow only signed-in users to open trip creation. */}
+                <Route
+                    path="/trips/new"
+                    element={
+                        currentUser ? (
+                            <CreateTripPage />
+                        ) : (
+                            <Navigate to="/login" replace />
+                        )
+                    }
+                />
+
+                <Route
+                    path="/trips/:tripId"
+                    element={
+                        currentUser ? (
+                            <TripWorkspacePage />
+                        ) : (
+                            <Navigate to="/login" replace />
+                        )
+                    }
+                >
+                    <Route index element={<ItineraryPage />} />
+                    <Route path="itinerary" element={<Navigate to=".." replace />} />
+                    <Route path="proposals" element={<ProposalPage />} />
+                    <Route path="members" element={<MembersPage />} />
+                    <Route path="details" element={<TripDetailsPage />} />
+                </Route>
+
+                <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+        </AuthContext.Provider>
     )
 }
 

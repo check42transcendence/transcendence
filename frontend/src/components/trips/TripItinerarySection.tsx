@@ -1,5 +1,19 @@
-import { useEffect, useState, useId } from 'react'
-import type { Activity, ItineraryDay } from '@tripcollab/shared'
+import { useEffect, useState, useId, useRef } from 'react'
+import type {
+    Activity,
+    ActivityListResponse,
+    ItineraryDay,
+} from '@tripcollab/shared'
+import { useTripSync } from '../../realtime'
+import type { TripSync, TripSyncSource } from '../../realtime'
+import {
+    EMPTY_ACTIVITY_STATE,
+    applyActivityEvent,
+    applyActivitySnapshot,
+    localEnvelope,
+    type ActivityListState,
+    type ActivityOutcome,
+} from '../../realtime/activity_sync'
 import {
     getActivities,
     createActivity,
@@ -20,19 +34,27 @@ import { t } from '../../shared/i18n/translation'
 type TripItinerarySectionProps = {
     tripId: string
     days: ItineraryDay[]
+    refreshVersion?: number
+    onAccessLost?: () => void
+    onProposalReopened?: (proposalId: string) => void
+    sync?: TripSync
 }
 
 // Display the trip's fixed itinerary days and their activities.
 export function TripItinerarySection({
     tripId,
     days,
+    refreshVersion = 0,
+    onAccessLost,
+    onProposalReopened,
+    sync,
 }: TripItinerarySectionProps) {
     const createFormId = useId()
     const editFormId = useId()
 
+    const stateRef = useRef<ActivityListState>(EMPTY_ACTIVITY_STATE)
     const [activities, setActivities] = useState<Activity[]>([])
-    const [activitiesLoading, setActivitiesLoading] = useState(true)
-    const [activitiesError, setActivitiesError] = useState('')
+    const [loadedOnce, setLoadedOnce] = useState(false)
 
     // Keep the create form separate from saved activities.
     const [createDay, setCreateDay] = useState<ItineraryDay | null>(null)
@@ -67,37 +89,125 @@ export function TripItinerarySection({
     const [latestLoading, setLatestLoading] = useState(false)
     const [latestError, setLatestError] = useState('')
 
-    // Reload activities when the trip changes and ignore outdated results.
-    useEffect(() => {
-        let active = true
+    // Track the Activity being edited without waiting for a re-render.
+    const editTargetRef = useRef<Activity | null>(null)
+    const [editRemoved, setEditRemoved] = useState(false)
 
-        async function loadActivities(): Promise<void> {
-            setActivitiesLoading(true)
-            setActivitiesError('')
-            setActivities([])
+    // Every list change goes through commit so ref and state never diverge.
+    function commit(next: ActivityListState): void {
+        stateRef.current = next
+        setActivities(next.activities)
+    }
 
-            try {
-                const activitiesResult = await getActivities(tripId)
-                if (active) {
-                    setActivities(activitiesResult.activities)
-                }
-            } catch {
-                if (active) {
-                    setActivitiesError(t('activities.error'))
-                }
-            } finally {
-                if (active) {
-                    setActivitiesLoading(false)
-                }
+    function changeEditTarget(next: Activity | null): void {
+        editTargetRef.current = next
+        setEditTarget(next)
+    }
+
+    // Never silently overwrite what the user is typing.
+    function reactToOutcome(outcome: ActivityOutcome): void {
+        const editing = editTargetRef.current
+
+        if (
+            outcome.kind === 'upserted' &&
+            editing &&
+            outcome.activity.id === editing.id &&
+            outcome.activity.version > editing.version
+        ) {
+            // Keep the draft; expose the newer saved version for review.
+            setEditConflict(true)
+            setLatestActivity(outcome.activity)
+            setEditError(t('activities.edit.conflict'))
+        }
+
+        if (outcome.kind === 'removed') {
+            if (editing?.id === outcome.activityId) {
+                setEditRemoved(true)
+                setEditError(t('activities.edit.removed'))
             }
+            setDeleteTarget((current) =>
+                current?.id === outcome.activityId ? null : current,
+            )
         }
+    }
 
-        void loadActivities()
+    const source: TripSyncSource<ActivityListResponse> = {
+        fetchSnapshot: () => getActivities(tripId),
 
-        return () => {
-            active = false
-        }
-    }, [tripId])
+        applySnapshot: (snapshot) => {
+            const next = applyActivitySnapshot(
+                stateRef.current,
+                snapshot.activities,
+            )
+
+            commit(next)
+            setLoadedOnce(true)
+
+            // Check whether someone else changed the Activity
+            // while the user was editing.
+            const editing = editTargetRef.current
+
+            if (!editing) return
+
+            const latest = next.activities.find(
+                (activity) => activity.id === editing.id,
+            )
+
+            if (!latest) {
+                reactToOutcome({
+                    kind: 'removed',
+                    activityId: editing.id,
+                })
+                return
+            }
+
+            if (latest.version > editing.version) {
+                reactToOutcome({
+                    kind: 'upserted',
+                    activity: latest,
+                    previous: editing,
+                })
+            }
+        },
+
+        applyEvent: (eventName, envelope) => {
+            const { state, outcome } = applyActivityEvent(
+                stateRef.current,
+                tripId,
+                eventName,
+                envelope,
+            )
+            if (outcome.kind === 'ignored') return
+            commit(state)
+            reactToOutcome(outcome)
+        },
+
+        // Access lost: drop protected data and close every dialog.
+        clear: () => {
+            commit(EMPTY_ACTIVITY_STATE)
+            changeEditTarget(null)
+            setDeleteTarget(null)
+            setCreateDay(null)
+        },
+    }
+
+    const { status, resync, submit, reportError } = useTripSync(
+        tripId,
+        source,
+        { onAccessLost: () => onAccessLost?.() },
+        sync,
+    )
+
+    // Same names as before, so the JSX below is untouched.
+    const activitiesLoading = !loadedOnce && status === 'syncing'
+    const activitiesError = status === 'error' ? t('activities.error') : ''
+
+    // Adoption still bumps refreshVersion; resync is idempotent, so keep it
+    // as a fallback until proposal:adopted is delivered by #46.
+    const initialRefresh = useRef(refreshVersion)
+    useEffect(() => {
+        if (refreshVersion !== initialRefresh.current) resync()
+    }, [refreshVersion, resync])
 
     // Start a fresh activity form for the selected day.
     function openCreateDialog(day: ItineraryDay): void {
@@ -142,9 +252,13 @@ export function TripItinerarySection({
                 description: createDescription.trim() || null,
             })
 
-            setActivities((previous) => [...previous, createResult.activity])
+            submit(
+                'activity:created',
+                localEnvelope(tripId, { activity: createResult.activity }),
+            )
             setCreateDay(null)
-        } catch {
+        } catch (error) {
+            reportError(error)
             setCreateError(t('activities.create.error'))
         } finally {
             setCreateLoading(false)
@@ -168,20 +282,23 @@ export function TripItinerarySection({
         setDeleteError('')
 
         try {
-            const deleteResult = await deleteActivity(
-                tripId,
-                deleteTarget.id,
+            const deleteResult = await deleteActivity(tripId, deleteTarget.id)
+
+            submit(
+                'activity:deleted',
+                localEnvelope(tripId, {
+                    activityId: deleteResult.deletedActivityId,
+                    reopenedProposalId: deleteResult.reopenedProposalId,
+                }),
             )
 
-            setActivities((previous) =>
-                previous.filter(
-                    (activity) =>
-                        activity.id !== deleteResult.deletedActivityId,
-                ),
-            )
-            // Proposal UI integration will handle reopenedProposalId refreshes.
             setDeleteTarget(null)
-        } catch {
+
+            if (deleteResult.reopenedProposalId) {
+                onProposalReopened?.(deleteResult.reopenedProposalId)
+            }
+        } catch (error) {
+            reportError(error)
             setDeleteError(t('activities.delete.error'))
         } finally {
             setDeleteLoading(false)
@@ -199,6 +316,7 @@ export function TripItinerarySection({
     // Start editing with the selected activity's saved values.
     function openEditDialog(activity: Activity): void {
         setEditConflict(false)
+        setEditRemoved(false)
         setLatestActivity(null)
         setLatestError('')
         setEditValidationError('')
@@ -209,7 +327,7 @@ export function TripItinerarySection({
         setEditEndTime(activity.endTime ?? '')
         setEditLocation(activity.location ?? '')
         setEditDescription(activity.description ?? '')
-        setEditTarget(activity)
+        changeEditTarget(activity)
     }
 
     // Save the draft using the version captured when editing began.
@@ -219,7 +337,8 @@ export function TripItinerarySection({
             !editDayId ||
             editLoading ||
             latestLoading ||
-            editConflict
+            editConflict ||
+            editRemoved
         ) {
             return
         }
@@ -252,15 +371,13 @@ export function TripItinerarySection({
                 description: editDescription.trim() || null,
             })
 
-            setActivities((previous) =>
-                previous.map((activity) =>
-                    activity.id === editResult.activity.id
-                        ? editResult.activity
-                        : activity,
-                ),
+            changeEditTarget(null)
+            submit(
+                'activity:updated',
+                localEnvelope(tripId, { activity: editResult.activity }),
             )
-            setEditTarget(null)
         } catch (error) {
+            reportError(error)
             // Keep the draft and require conflict resolution before saving again.
             if (
                 error instanceof ApiError &&
@@ -286,7 +403,8 @@ export function TripItinerarySection({
         try {
             const latestResult = await getActivity(tripId, editTarget.id)
             setLatestActivity(latestResult.activity)
-        } catch {
+        } catch (error) {
+            reportError(error)
             setLatestError(t('activities.edit.latestError'))
         } finally {
             setLatestLoading(false)
@@ -304,13 +422,13 @@ export function TripItinerarySection({
     function closeEditDialog(): void {
         if (editLoading || latestLoading) return
 
-        setEditTarget(null)
+        changeEditTarget(null)
         setEditValidationError('')
         setEditError('')
     }
 
     return (
-        <section className="mt-6">
+        <section>
             <h2 className="text-card-title font-medium">
                 {t('trips.workspace.days.title')}
             </h2>
@@ -355,7 +473,9 @@ export function TripItinerarySection({
                                 {!activitiesLoading &&
                                     !activitiesError &&
                                     dayActivities.length === 0 && (
-                                        <EmptyState title={t('activities.empty')} />
+                                        <EmptyState
+                                            title={t('activities.empty')}
+                                        />
                                     )}
 
                                 {!activitiesLoading && !activitiesError && (
@@ -380,19 +500,35 @@ export function TripItinerarySection({
 
                                                     {activity.description && (
                                                         <p className="whitespace-pre-wrap wrap-break-word">
-                                                            {activity.description}
+                                                            {
+                                                                activity.description
+                                                            }
                                                         </p>
                                                     )}
 
                                                     <div className="text-small text-muted wrap-break-word">
                                                         <p>
-                                                            {t('activities.createdBy')}:{' '}
-                                                            {activity.createdBy.username}
+                                                            {t(
+                                                                'activities.createdBy',
+                                                            )}
+                                                            :{' '}
+                                                            {
+                                                                activity
+                                                                    .createdBy
+                                                                    .username
+                                                            }
                                                         </p>
 
                                                         <p>
-                                                            {t('activities.updatedBy')}:{' '}
-                                                            {activity.updatedBy.username}
+                                                            {t(
+                                                                'activities.updatedBy',
+                                                            )}
+                                                            :{' '}
+                                                            {
+                                                                activity
+                                                                    .updatedBy
+                                                                    .username
+                                                            }
                                                         </p>
                                                     </div>
 
@@ -401,19 +537,28 @@ export function TripItinerarySection({
                                                             type="button"
                                                             variant="secondary"
                                                             onClick={() =>
-                                                                openEditDialog(activity)}
+                                                                openEditDialog(
+                                                                    activity,
+                                                                )
+                                                            }
                                                         >
-                                                            {t('activities.actions.edit')}
+                                                            {t(
+                                                                'activities.actions.edit',
+                                                            )}
                                                         </Button>
 
                                                         <Button
                                                             type="button"
                                                             variant="danger"
                                                             onClick={() =>
-                                                                setDeleteTarget(activity)
+                                                                setDeleteTarget(
+                                                                    activity,
+                                                                )
                                                             }
                                                         >
-                                                            {t('activities.actions.delete')}
+                                                            {t(
+                                                                'activities.actions.delete',
+                                                            )}
                                                         </Button>
                                                     </div>
                                                 </Card>
@@ -597,7 +742,9 @@ export function TripItinerarySection({
                             type="submit"
                             form={editFormId}
                             isLoading={editLoading}
-                            disabled={editConflict || latestLoading}
+                            disabled={
+                                editConflict || editRemoved || latestLoading
+                            }
                         >
                             {t('activities.actions.save')}
                         </Button>
@@ -731,7 +878,9 @@ export function TripItinerarySection({
                                     </dt>
                                     <dd>
                                         {days.find(
-                                            (day) => day.id === latestActivity.itineraryDayId,
+                                            (day) =>
+                                                day.id ===
+                                                latestActivity.itineraryDayId,
                                         )?.date ?? '—'}
                                     </dd>
                                 </div>
@@ -790,6 +939,6 @@ export function TripItinerarySection({
                     )}
                 </form>
             </Modal>
-        </section >
+        </section>
     )
 }

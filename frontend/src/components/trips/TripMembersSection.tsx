@@ -168,7 +168,7 @@ export function TripMembersSection({
     }
 
     return (
-        <section className="mt-6">
+        <section>
             <h2 className="text-card-title font-medium">
                 {t('membership.title')}
             </h2>

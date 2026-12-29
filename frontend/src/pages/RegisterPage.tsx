@@ -71,7 +71,7 @@ export function RegisterPage({
     }
 
     return (
-        <PageContainer size="compact">
+        <PageContainer variant="auth" size="compact">
             <AuthHeader />
 
             <Card className="space-y-5">
