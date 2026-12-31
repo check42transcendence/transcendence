@@ -10,7 +10,7 @@ import {
 } from 'class-validator';
 
 // Validates login input; only the email is trimmed.
-export class LoginDto implements LoginInput{
+export class LoginDto implements LoginInput {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )

@@ -58,14 +58,15 @@ model User {
 }
 
 model Trip {
-  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  title       String   @db.VarChar(120)
-  destination String   @db.VarChar(120)
-  description String?  @db.Text
-  startDate   DateTime @map("start_date") @db.Date
-  endDate     DateTime @map("end_date") @db.Date
-  createdBy   String   @map("created_by") @db.Uuid
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title               String   @db.VarChar(120)
+  destination         String   @db.VarChar(120)
+  description         String?  @db.Text
+  startDate           DateTime @map("start_date") @db.Date
+  endDate             DateTime @map("end_date") @db.Date
+  createdBy           String   @map("created_by") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastMessageSequence Int      @default(0) @map("last_message_sequence")
 
   creator     User             @relation("TripCreator", fields: [createdBy], references: [id])
   members     TripMember[]
@@ -197,10 +198,11 @@ model ChatMessage {
   senderId  String?  @map("sender_id") @db.Uuid
   content   String   @db.Text
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  sequence  Int
 
   trip   Trip  @relation(fields: [tripId], references: [id], onDelete: Cascade)
   sender User? @relation(fields: [senderId], references: [id], onDelete: SetNull)
 
-  @@index([tripId, createdAt, id])
+  @@unique([tripId, sequence])
   @@map("chat_message")
 }

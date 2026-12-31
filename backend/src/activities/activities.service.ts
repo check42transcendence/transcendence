@@ -27,6 +27,8 @@ import { UpdateActivityDto } from './dto/update-activity.dto.js';
 import { deleteAdoptedActivityAndReopen } from '../proposals/proposal-reopening.js';
 import { readSharedProposal } from '../proposals/proposal.mapper.js';
 import { emitProposalAfterCommit } from '../proposals/proposal-realtime.js';
+import { requireMember, lockTripAndRequireMember } from '../trips/trip-membership.js';
+import { apiError } from '../common/http/api-error.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -34,13 +36,6 @@ type Tx = Prisma.TransactionClient;
 // Error builders. All use the frozen envelope { error: { code, message, details } }
 // so HttpExceptionFilter keeps them unchanged.
 // ---------------------------------------------------------------------------
-
-function apiError(code: string, message: string) {
-  return { error: { code, message, details: {} } };
-}
-
-const tripNotFound = () =>
-  new NotFoundException(apiError('TRIP_NOT_FOUND', 'Trip not found'));
 
 const activityNotFound = () =>
   new NotFoundException(apiError('ACTIVITY_NOT_FOUND', 'Activity not found'));
@@ -65,49 +60,6 @@ const versionConflict = () =>
       'Activity was updated by someone else',
     ),
   );
-
-// ---------------------------------------------------------------------------
-// Transaction helpers.
-// ---------------------------------------------------------------------------
-
-// Read-only membership check (no lock). Non-members get 404, never 403,
-// following the existing Trip/Proposal services.
-async function requireMember(
-  tx: Tx,
-  userId: string,
-  tripId: string,
-): Promise<void> {
-  const membership = await tx.tripMember.findUnique({
-    where: { tripId_userId: { tripId, userId } },
-    select: { id: true },
-  });
-
-  if (!membership) {
-    throw tripNotFound();
-  }
-}
-
-// Write path: lock the Trip row FOR SHARE first (this conflicts with Leave's
-// FOR UPDATE, so a leaving Member cannot slip a write in), then verify the
-// current Membership. Lock order is always Trip first, Proposal second.
-async function lockTripAndRequireMember(
-  tx: Tx,
-  userId: string,
-  tripId: string,
-): Promise<void> {
-  const trips = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT "id"
-    FROM "trip"
-    WHERE "id" = ${tripId}::uuid
-    FOR SHARE
-  `;
-
-  if (trips.length === 0) {
-    throw tripNotFound();
-  }
-
-  await requireMember(tx, userId, tripId);
-}
 
 // The Day must exist AND belong to the URL Trip.
 async function requireDayInTrip(
@@ -161,7 +113,7 @@ export class ActivitiesService {
     private readonly prisma: PrismaService,
     @Inject(RealtimeService)
     private readonly realtime: RealtimeService,
-  ) {}
+  ) { }
 
   // Broadcast AFTER the transaction committed. A broadcast failure must never
   // turn an already-committed write into an error response.
@@ -373,7 +325,7 @@ export class ActivitiesService {
     return { activity };
   }
 
- 
+
   // Delete an Activity and reopen its linked Proposal if necessary.
   async remove(
     userId: string,
