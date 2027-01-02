@@ -28,7 +28,7 @@ export class TripGateway implements OnGatewayInit {
   constructor(
     private readonly realtimeAuth: RealtimeAuthService,
     private readonly membershipAccess: TripMembershipAccessService,
-  ) {}
+  ) { }
 
   afterInit(server: Server): void {
     server.use(async (socket, next) => {
@@ -50,11 +50,13 @@ export class TripGateway implements OnGatewayInit {
     @MessageBody() payload: TripSubscriptionPayload,
     @Ack() ack: AckCallback | undefined,
   ): Promise<void> {
-    const tripId = payload?.tripId;
-    if (typeof tripId !== 'string' || !isUUID(tripId)) {
+    const rawTripId = payload?.tripId;
+    if (typeof rawTripId !== 'string' || !isUUID(rawTripId)) {
       ack?.({ ok: false });
       return;
     }
+
+    const tripId = rawTripId.toLowerCase();
 
     const userId: unknown = socket.data.userId;
     if (typeof userId !== 'string' || !isUUID(userId)) {
@@ -96,11 +98,12 @@ export class TripGateway implements OnGatewayInit {
     @MessageBody() payload: TripSubscriptionPayload,
     @Ack() ack: AckCallback | undefined,
   ): Promise<void> {
-    const tripId = payload?.tripId;
-    if (typeof tripId !== 'string' || !isUUID(tripId)) {
+    const rawTripId = payload?.tripId;
+    if (typeof rawTripId !== 'string' || !isUUID(rawTripId)) {
       ack?.({ ok: false });
       return;
     }
+    const tripId = rawTripId.toLowerCase();
     try {
       await socket.leave(`trip:${tripId}`);
       ack?.({ ok: true });

@@ -1,12 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
-
 import type {
   RealtimeEnvelope,
   RealtimeEventName,
   ActivityRealtimeEventName,
   ActivityRealtimeEventData,
+  ChatRealtimeEventData,
+  ChatRealtimeEventName,
 } from '@tripcollab/shared';
-
 import { PrismaService } from '../database/prisma.service.js';
 import { TripGateway } from './trip.gateway.js';
 
@@ -17,10 +17,10 @@ export class RealtimeService {
   constructor(
     private readonly gateway: TripGateway,
     private readonly prisma: PrismaService,
-  ) {}
+  ) { }
 
   private roomName(tripId: string): string {
-    return `trip:${tripId}`;
+    return `trip:${tripId.toLowerCase()}`;
   }
 
   /**
@@ -55,7 +55,7 @@ export class RealtimeService {
     }
 
     const payload: RealtimeEnvelope<T> = {
-      tripId,
+      tripId: tripId.toLowerCase(),
       occurredAt: new Date().toISOString(),
       data,
     };
@@ -140,8 +140,7 @@ export class RealtimeService {
         lastError = error;
 
         this.logger.warn(
-          `Socket cleanup attempt ${attempt}/${maxAttempts} failed for tripId=${tripId}, userId=${userId}: ${
-            error instanceof Error ? error.message : String(error)
+          `Socket cleanup attempt ${attempt}/${maxAttempts} failed for tripId=${tripId}, userId=${userId}: ${error instanceof Error ? error.message : String(error)
           }`,
         );
 
@@ -166,5 +165,13 @@ export class RealtimeService {
     const room = this.roomName(tripId);
 
     this.gateway.server.in(room).socketsLeave(room);
+  }
+
+  async emitChatToTrip<K extends ChatRealtimeEventName>(
+    tripId: string,
+    eventName: K,
+    data: ChatRealtimeEventData[K]
+  ): Promise<void> {
+    await this.emitToTrip(tripId, eventName, data);
   }
 }

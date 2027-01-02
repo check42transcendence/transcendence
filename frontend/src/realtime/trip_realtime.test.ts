@@ -90,7 +90,7 @@ function envelope(tripId: string): RealtimeEnvelope<unknown> {
 }
 
 describe('createTripRealtime', () => {
-	it('delivers every event name in the contract, Proposal events included', () => {
+	it('delivers Activity, Proposal and Chat events', () => {
 		const { socket, controller } = setup()
 		const onEvent = vi.fn()
 
@@ -100,6 +100,7 @@ describe('createTripRealtime', () => {
 			'activity:created', 'activity:updated', 'activity:deleted',
 			'proposal:created', 'proposal:vote-updated',
 			'proposal:adopted', 'proposal:reopened',
+			'chat:message:created',
 		]
 
 		for (const name of names) socket.fire(name, envelope('trip-1'))
@@ -143,6 +144,41 @@ describe('createTripRealtime', () => {
         releaseB()
         expect(socket.events('trip:unsubscribe')).toHaveLength(1)
         expect(controller.getStatus('trip-1')).toBe('idle')
+    })
+
+    it('shares one subscription and delivers chat to both consumers across UUID casing', () => {
+        const { socket, controller } = setup()
+        const id = 'abcd1234-5678-4abc-8123-456789abcdef'
+        const upper = id.toUpperCase()
+        const chat = vi.fn()
+        const notifications = vi.fn()
+
+        const stopChat = controller.subscribe(upper, { onEvent: chat })
+        const stopNotifications = controller.subscribe(id, { onEvent: notifications })
+        const requests = socket.events('trip:subscribe')
+        expect(requests).toHaveLength(1)
+        expect(requests[0].tripId).toBe(id)
+        requests[0].ack(null, { ok: true })
+        expect(controller.getStatus(upper)).toBe('subscribed')
+        expect(controller.getStatus(id)).toBe('subscribed')
+
+        const event = 'chat:message:created'
+        const first = envelope(id)
+        socket.fire(event, first)
+        for (const handler of [chat, notifications]) {
+            expect(handler).toHaveBeenCalledTimes(1)
+            expect(handler).toHaveBeenCalledWith(event, first)
+        }
+
+        stopChat()
+        expect(socket.events('trip:unsubscribe')).toHaveLength(0)
+        socket.fire(event, envelope(id))
+        expect(chat).toHaveBeenCalledTimes(1)
+        expect(notifications).toHaveBeenCalledTimes(2)
+
+        stopNotifications()
+        expect(socket.events('trip:unsubscribe').map((msg) => msg.tripId)).toEqual([id])
+        expect(controller.getStatus(upper)).toBe('idle')
     })
 
     it('marks the Trip subscribed after an ok acknowledgement', () => {

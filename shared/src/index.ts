@@ -77,6 +77,10 @@ export type {
 	ProposalRealtimeEventName,
 	ProposalRealtimePayload,
 	ProposalServerToClientEvents,
+	ChatRealtimeEventData,
+	ChatRealtimeEventName,
+	ChatRealtimePayload,
+	ChatServerToClientEvents,
 } from './realtime/realtime.types.js';
 
 export type {

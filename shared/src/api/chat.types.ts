@@ -6,6 +6,7 @@ export interface ChatMessage {
     sender: UserSummary | null;
     content: string;
     createdAt: string;
+    sequence: number;
 }
 
 export interface CreateMessageRequest {

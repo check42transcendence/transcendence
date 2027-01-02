@@ -21,5 +21,6 @@ export function toMessageDto(record: MessageRecord): ChatMessage {
         sender: record.sender,
         content: record.content,
         createdAt: record.createdAt.toISOString(),
+        sequence: record.sequence,
     };
 }

@@ -1,4 +1,5 @@
 import type { Activity } from '../api/activities.types.js';
+import type { ChatMessage } from '../api/chat.types.js';
 import type {
   SharedProposal,
   SharedVoteSummary,
@@ -23,7 +24,7 @@ export type SubscriptionAck =
   | { ok: true }
   | { ok: false };
 
-// The seven event names defined by the realtime contract.
+// Event names defined by the realtime contract.
 export type RealtimeEventName =
   | 'activity:created'
   | 'activity:updated'
@@ -31,7 +32,8 @@ export type RealtimeEventName =
   | 'proposal:created'
   | 'proposal:vote-updated'
   | 'proposal:adopted'
-  | 'proposal:reopened';
+  | 'proposal:reopened'
+  | 'chat:message:created';
 
 // Activity payloads are fully typed here.
 export interface ActivityRealtimeEventData {
@@ -62,7 +64,7 @@ export type ActivityServerToClientEvents = {
   ) => void;
 };
 
-// Proposal payload 
+// Proposal payloads
 export interface ProposalCreatedEventData {
   proposal: SharedProposal;
 }
@@ -98,5 +100,22 @@ export type ProposalRealtimePayload<
 export type ProposalServerToClientEvents = {
   [K in ProposalRealtimeEventName]: (
     event: ProposalRealtimePayload<K>,
+  ) => void;
+};
+
+// Chat payloads
+export interface ChatRealtimeEventData {
+  'chat:message:created': { message: ChatMessage }
+};
+
+export type ChatRealtimeEventName = keyof ChatRealtimeEventData;
+
+export type ChatRealtimePayload<
+  K extends ChatRealtimeEventName,
+> = RealtimeEnvelope<ChatRealtimeEventData[K]>;
+
+export type ChatServerToClientEvents = {
+  [K in ChatRealtimeEventName]: (
+    event: ChatRealtimePayload<K>,
   ) => void;
 };

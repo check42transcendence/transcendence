@@ -1,4 +1,4 @@
-import type { RealtimeEnvelope, RealtimeEventName, SubscriptionAck,} from '@tripcollab/shared'
+import type { RealtimeEnvelope, RealtimeEventName, SubscriptionAck, } from '@tripcollab/shared'
 import type { RealtimeSocket } from './socket'
 
 // Adding a name to the shared contract type makes this object fail to compile
@@ -11,6 +11,7 @@ const EVENT_NAMES = {
 	'proposal:vote-updated': true,
 	'proposal:adopted': true,
 	'proposal:reopened': true,
+	'chat:message:created': true,
 } satisfies Record<RealtimeEventName, true>
 
 export const REALTIME_EVENT_NAMES = Object.keys(
@@ -225,7 +226,9 @@ export function createTripRealtime(
 	}
 
 	return {
-		subscribe(tripId, handlers) {
+		subscribe(rawTripId, handlers) {
+			const tripId = rawTripId.toLowerCase()
+
 			attach()
 
 			let record = records.get(tripId)
@@ -261,7 +264,7 @@ export function createTripRealtime(
 		},
 
 		getStatus(tripId) {
-			return records.get(tripId)?.status ?? 'idle'
+			return records.get(tripId.toLowerCase())?.status ?? 'idle'
 		},
 
 		reset() {
