@@ -6,7 +6,6 @@ import type {
     TripDetail,
     ItineraryDay,
     RealtimeEventName,
-    RealtimeEnvelope,
 } from '@tripcollab/shared'
 import { PageContainer } from '../components/layout/PageContainer'
 import { t } from '../shared/i18n/translation'
@@ -15,13 +14,12 @@ import type { TripSubscriptionStatus } from '../realtime'
 import { WorkspaceSidebar } from '../components/layout/WorkspaceSidebar'
 import type { WorkspaceContext } from '../hooks/useWorkspaceContext'
 
-// Log incoming Activity events during development.
+// Log event names only to avoid exposing sensitive payloads.
 function logRealtimeEvent(
     eventName: RealtimeEventName,
-    envelope: RealtimeEnvelope<unknown>,
 ): void {
     if (import.meta.env.DEV) {
-        console.debug('[realtime]', eventName, envelope)
+        console.debug('[realtime]', eventName)
     }
 }
 

@@ -1,19 +1,50 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+    BadRequestException,
+    Inject,
+    Injectable,
+    Logger,
+} from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
-import type { CreateMessageResponse, GetMessagesResponse } from '@tripcollab/shared';
+import type {
+    ChatRealtimeEventData,
+    ChatRealtimeEventName,
+    CreateMessageResponse,
+    GetMessagesResponse,
+} from '@tripcollab/shared';
 import { CreateMessageDto } from './dto/create-message.dto.js';
 import { lockTripAndRequireMember, requireMember } from '../trips/trip-membership.js';
 import { MESSAGE_INCLUDE, toMessageDto } from './chat.mapper.js';
 import { GetMessagesQueryDto } from './dto/get-messages-query.dto.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { apiError } from '../common/http/api-error.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 
 @Injectable()
 export class ChatService {
+    private readonly logger = new Logger(ChatService.name);
+
     constructor(
         @Inject(PrismaService)
         private readonly prisma: PrismaService,
+        @Inject(RealtimeService)
+        private readonly realtime: RealtimeService,
     ) { }
+
+    private async emitAfterCommit<K extends ChatRealtimeEventName>(
+        tripId: string,
+        eventName: K,
+        data: ChatRealtimeEventData[K],
+    ): Promise<void> {
+        try {
+            await this.realtime.emitChatToTrip(tripId, eventName, data);
+        }
+        catch (error: unknown) {
+            this.logger.error(
+                `Failed to broadcast ${eventName} (tripId=${tripId})`,
+                error instanceof Error ? error.stack : String(error),
+            );
+        }
+    }
 
     async create(
         userId: string,
@@ -46,9 +77,9 @@ export class ChatService {
             });
         });
 
-        return {
-            message: toMessageDto(record),
-        };
+        const message = toMessageDto(record);
+        await this.emitAfterCommit(tripId, 'chat:message:created', { message })
+        return { message };
     }
 
     async findAll(
